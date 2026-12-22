@@ -180,7 +180,8 @@ pip install -e ".[test]" && pytest
 
 ## Limitations
 
-- Trained on synthetic data from one generator, on series of 50 to 10,000 points. Longer series are processed but were not evaluated.
+- Trained on synthetic data from one generator, on series of 50 to 10,000 points. Series longer than 10,000 points run but were not tested.
+- Only the five event types above are detected. Contextual anomalies are not covered.
 - Short series are hard: exact match is 0.59 on series of 50 to 100 points and 0.81 to 0.90 on longer ones (seen combinations).
 - Events are sometimes reported where there are none: 14% of the event-free series of the seen test set received at least one event.
 - Shifts are located within a few points, not at the exact point.
