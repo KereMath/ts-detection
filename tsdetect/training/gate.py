@@ -15,11 +15,11 @@ def length_class(n):
 
 
 def select(package, per_group=2000, seed=4800):
-    """Series of the gate from the training split of the package.
+    """How the training set of the gate (`gate/train.npz` of the data package) was drawn from the `unet` folder.
 
     Negatives: `per_group` series from every group other than the event-free stationary group. Positives: event-free stationary
-    series, as many as the negatives in every length class. The package holds fewer event-free stationary series than that; the
-    function returns how many more are needed in each length class (short, medium, long).
+    series, as many as the negatives in every length class. The folder holds fewer event-free stationary series than that; the
+    function returns how many more are needed in each length class (short, medium, long). Those were generated for the gate alone.
     """
     groups, first = np.unique(package.group, return_index=True)
     plain = [int(g) for g, i in zip(groups, first) if package.base[i] == 0 and not package.event_set[i].any()]

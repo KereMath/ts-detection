@@ -1,4 +1,4 @@
-"""Training data: the data package, the targets at every time step and batches of one padding level."""
+"""Training data: the two folders of the data package, the targets at every time step and batches of one padding level."""
 import json
 import struct
 import zipfile
@@ -10,9 +10,10 @@ import torch
 from ..labels import BASE_TYPES, EVENT_TYPES
 from ..preprocess import pad_length, znorm
 
-# File names of the training data package (see the README, "Training data").
-SERIES, RECORDS, EVENTS, GROUPS, VALIDATION = ("egitim_h_SON.npz", "egitim_h_SON.json", "olaylar_egitim_h_SON.json",
-                                               "gruplar.json", "dogrulama_idx.npy")
+# File names of the data package (see the README, "Training data").
+SERIES, RECORDS, EVENTS, VALIDATION = "series.npz", "records.json", "events.json", "validation_idx.npy"      # unet/
+GATE_TRAIN, GATE_VALIDATION, GATE_THRESHOLD_SET = "train.npz", "validation.npz", "threshold_set.npz"        # gate/
+GROUPS = "groups.json"                                                                                      # both folders
 
 
 def open_npz_array(path, name):
@@ -32,56 +33,70 @@ def open_npz_array(path, name):
     return np.memmap(path, dtype=dtype, mode="r", shape=shape, offset=info.header_offset + 30 + name_length + extra_length + header)
 
 
-class Package:
-    """The training data package: series, labels, event locations and the validation split."""
+def group_labels(path, group):
+    """groups.json and the group number of every series -> base type index (N,) and presence of each event type (N, 5)."""
+    groups = json.loads(Path(path).read_text(encoding="utf-8"))
+    present = {int(g): [name in v["events"] for name in EVENT_TYPES] for g, v in groups.items()}
+    base = np.array([BASE_TYPES.index(groups[str(g)]["base"]) for g in group], np.int64)
+    return base, np.array([present[int(g)] for g in group], bool)
 
-    def __init__(self, root):
-        root = Path(root)
-        self.lengths = np.load(root / SERIES)["lengths"].astype(np.int64)
-        self.values = open_npz_array(root / SERIES, "values")
+
+class SeriesFile:
+    """An .npz file with `values` (all series end to end, as generated) and `lengths`.
+    The values stay on disk; a series is standardized when it is read."""
+
+    def __init__(self, path):
+        with np.load(path) as z:
+            self.lengths = z["lengths"].astype(np.int64)
+        self.values = open_npz_array(path, "values")
         self.end = np.cumsum(self.lengths)
         self.start = self.end - self.lengths
-        groups = json.loads((root / GROUPS).read_text(encoding="utf-8"))
-        self.group = np.array([record["grup"] for record in json.loads((root / RECORDS).read_text(encoding="utf-8"))], np.int64)
-        self.events = json.loads((root / EVENTS).read_text(encoding="utf-8"))
-        assert len(self.group) == len(self.events) == len(self.lengths)
-        self.base = np.array([BASE_TYPES.index(groups[str(g)]["taban"]) for g in self.group], np.int64)
-        present = {int(g): [name in v["tipler"] for name in EVENT_TYPES] for g, v in groups.items()}
-        self.event_set = np.array([present[int(g)] for g in self.group], bool)
-        self.validation = np.load(root / VALIDATION).astype(np.int64)
-        self.training = np.setdiff1d(np.arange(len(self.lengths)), self.validation)
 
     def __len__(self):
         return len(self.lengths)
 
-    def series(self, i):
-        """Series i, standardized."""
+    def __getitem__(self, i):
         return znorm(np.asarray(self.values[self.start[i]:self.end[i]], dtype=np.float64))
+
+
+class Package(SeriesFile):
+    """The `unet` folder of the data package: series, labels, event locations and the validation split."""
+
+    def __init__(self, root):
+        root = Path(root)
+        super().__init__(root / SERIES)
+        self.group = np.array([record["group"] for record in json.loads((root / RECORDS).read_text(encoding="utf-8"))], np.int64)
+        self.events = json.loads((root / EVENTS).read_text(encoding="utf-8"))
+        assert len(self.group) == len(self.events) == len(self.lengths)
+        self.base, self.event_set = group_labels(root / GROUPS, self.group)
+        self.validation = np.load(root / VALIDATION).astype(np.int64)
+        self.training = np.setdiff1d(np.arange(len(self.lengths)), self.validation)
 
     def view(self, index):
         return SeriesView(self, index)
 
 
 class SeriesView:
-    """A subset of a package that standardizes its series when they are read."""
+    """A subset of a series file."""
 
-    def __init__(self, package, index):
-        self.package, self.index = package, np.asarray(index, np.int64)
-        self.lengths = package.lengths[self.index]
+    def __init__(self, series, index):
+        self.series, self.index = series, np.asarray(index, np.int64)
+        self.lengths = series.lengths[self.index]
 
     def __len__(self):
         return len(self.index)
 
     def __getitem__(self, i):
-        return self.package.series(int(self.index[i]))
+        return self.series[int(self.index[i])]
 
 
-def load_series(path):
-    """An .npz file with `values` (all series end to end) and `lengths` -> list of standardized series."""
-    z = np.load(path)
-    values, lengths = z["values"], z["lengths"].astype(np.int64)
-    end = np.cumsum(lengths)
-    return [znorm(values[e - n:e].astype(np.float64)) for e, n in zip(end, lengths)]
+class GateFile(SeriesFile):
+    """A file of the `gate` folder: series, their labels (1: stationary and event-free) and their group numbers."""
+
+    def __init__(self, path):
+        super().__init__(path)
+        with np.load(path) as z:
+            self.label, self.group = z["label"].astype(np.int64), z["group"].astype(np.int64)
 
 
 def point_targets(events, n):
@@ -102,7 +117,7 @@ class LevelSet:
     """Series of different lengths, grouped by padding level. Every level is one dense array in main memory;
     a batch always comes from one level and is moved to the device when it is used.
 
-    series  standardized series (a list or a SeriesView)
+    series  standardized series (a list, a SeriesFile or a SeriesView)
     events  per series, the list of events [type, start, end] (segmentation targets)
     target  per series, one integer (base type index, or the label of the stationarity gate)
     budget  largest number of points (series x padded length) in a training batch

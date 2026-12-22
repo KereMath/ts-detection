@@ -1,6 +1,6 @@
-"""Series-level measures of a weights directory on a labelled set in the format of the data package.
+"""Series-level measures of a weights directory on a labelled set in the format of the `unet` folder of the data package.
 
-    python scripts/evaluate.py --data <data package> --weights weights --split validation
+    python scripts/evaluate.py --data <data package>/unet --weights weights --split validation
 """
 import argparse
 import json
@@ -20,7 +20,7 @@ from tsdetect.unet import SegmentationUNet
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data", required=True, help="directory of a data package")
+    p.add_argument("--data", required=True, help="a folder in the format of the unet folder of the data package")
     p.add_argument("--weights", default=None, help="weights directory or Hugging Face model id (default: ./weights)")
     p.add_argument("--split", default="validation", choices=("validation", "training", "all"))
     p.add_argument("--budget", type=int, default=320_000)

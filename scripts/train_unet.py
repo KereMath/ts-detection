@@ -1,6 +1,8 @@
 """Train the segmentation ensemble and choose its event thresholds on the validation split.
 
-    python scripts/train_unet.py --data <data package> --out <weights directory>
+    python scripts/train_unet.py --data <data package>/unet --out <weights directory>
+
+--data is the `unet` folder of the data package: series.npz, records.json, events.json, groups.json and validation_idx.npy.
 """
 import argparse
 import time
@@ -19,7 +21,7 @@ from tsdetect.training.unet import ensemble, train_unet
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data", required=True, help="directory of the training data package")
+    p.add_argument("--data", required=True, help="the unet folder of the data package")
     p.add_argument("--out", required=True, help="directory for the weights and config.json")
     p.add_argument("--models", type=int, default=5, help="ensemble size; the seeds are 0, 1, ...")
     p.add_argument("--depth", type=int, default=8)

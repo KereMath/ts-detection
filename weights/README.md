@@ -22,7 +22,7 @@ Code, training scripts and tests: https://github.com/KereMath/ts-detection
 
 ## Files
 
-One model repository holds the whole system; the parts are not useful on their own.
+One model repository holds the whole system. The parts can also be used on their own: `gate_threshold=None` gives the answer of the segmentation ensemble alone, and `result.gate_score` is the score of the gate alone.
 
 | File | Content |
 |---|---|

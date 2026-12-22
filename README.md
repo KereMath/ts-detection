@@ -133,26 +133,29 @@ The fresh sets were used once, at the end, and entered no choice. The network wa
 The released weights were trained with the procedure below. The scripts are a cleaned version of the code that produced them: on the validation set they reproduce the recorded decisions for all 2,700 series, and the threshold rules reproduce the released thresholds. A full training run has not been repeated with this version.
 
 ```bash
-python scripts/train_unet.py --data <package> --out <weights>     # 5 networks, then event thresholds
-python scripts/train_gate.py --data <package> --out <weights> \
-       --stationary more.npz --threshold-set extra.npz           # 3 gates, then gate thresholds
-python scripts/evaluate.py   --data <package> --weights <weights> --split validation
+python scripts/train_unet.py --data <package>/unet --out <weights>     # 5 networks, then event thresholds
+python scripts/train_gate.py --data <package>/gate --out <weights>     # 3 gates, then gate thresholds
+python scripts/evaluate.py   --data <package>/unet --weights <weights> --split validation
 ```
 
 - **Segmentation network:** Adam, learning rate 1e-3, mixed precision, batches of 64 series from one padded length (fewer for long series, at most 320,000 points). Loss: cross-entropy for the base type plus weighted binary cross-entropy for the event types over the observed time steps. Targets: an anomaly marks its own time steps; a shift marks a band of `max(2, 2% of the length)` points on each side of its break point. Before every validation pass the batch-normalization statistics of each padded length are estimated again. Early stopping with patience 10; seeds 0 to 4.
 - **Gate:** 176,000 series, half event-free stationary, half taken equally from the other 44 groups, with the same length distribution on both sides. Binary cross-entropy, early stopping with patience 6 on a class-balanced validation loss; seeds 0 to 2.
 
-**Training data.** 449,999 synthetic series in 45 groups (10,000 per group), generated with the BeTiSe fork [cemre-yazc/betise](https://github.com/cemre-yazc/betise) at commit `f652c289`; 2,700 of them (60 per group) are the validation set. The data (8.2 GB) is not part of this repository. The scripts read it in this layout:
+**Training data.** Synthetic series generated with the BeTiSe fork [cemre-yazc/betise](https://github.com/cemre-yazc/betise) at commit `f652c289`. The data package (11.6 GB) is not part of this repository. It has one folder per network, each holding everything that network was trained on, and its own README:
 
-| File | Content |
-|---|---|
-| `egitim_h_SON.npz` | `values`: all series end to end (float64); `lengths` |
-| `egitim_h_SON.json` | one record per series; `grup` is its group number |
-| `olaylar_egitim_h_SON.json` | per series, its events as `[type, start, end]` |
-| `gruplar.json` | group number → base type (`taban`) and event types (`tipler`) |
-| `dogrulama_idx.npy` | indices of the validation series |
+| Folder | File | Content |
+|---|---|---|
+| `unet/` | `series.npz` | 449,999 series in 45 groups (10,000 per group): `values`, all series end to end as generated, and `lengths` |
+| | `records.json` | one record per series; `group` is its group number |
+| | `events.json` | per series, its events as `[type, start, end]` |
+| | `groups.json` | group number → base type (`base`) and event types (`events`) |
+| | `validation_idx.npy` | indices of the 2,700 validation series (60 per group) |
+| `gate/` | `train.npz` | 176,000 series as generated, with `label` (1: stationary and event-free), `group`, `cell` and `unet_index` |
+| | `validation.npz` | the 2,700 validation series, in the same format |
+| | `threshold_set.npz` | 3,000 event-free stationary series used only to choose the gate thresholds, in the same format |
+| | `groups.json` | copy of the file in `unet/` |
 
-The gate needs more event-free stationary series than the 10,000 in this data; they are passed as a separate `.npz` file with `values` and `lengths`.
+The folders overlap so that neither needs the other: 97,940 of the gate's training series and its validation series are also in `unet/` (`unet_index` gives their place there). The other 78,060 training series of the gate are event-free stationary series generated for the gate alone.
 
 ## Repository
 
