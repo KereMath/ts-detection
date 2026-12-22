@@ -1,0 +1,90 @@
+{
+  "format_version": 1,
+  "base_types": [
+    "stationary",
+    "deterministic_trend",
+    "stochastic_trend",
+    "volatility"
+  ],
+  "event_types": [
+    "collective_anomaly",
+    "mean_shift",
+    "point_anomaly",
+    "trend_shift",
+    "variance_shift"
+  ],
+  "unet": {
+    "depth": 8,
+    "levels": [
+      256,
+      512,
+      768,
+      1024,
+      1536,
+      2048,
+      2560,
+      3072,
+      4096,
+      5120,
+      6144,
+      7168,
+      8192,
+      9216,
+      10240
+    ],
+    "files": [
+      "unet_0.safetensors",
+      "unet_1.safetensors",
+      "unet_2.safetensors",
+      "unet_3.safetensors",
+      "unet_4.safetensors"
+    ]
+  },
+  "gate": {
+    "levels": [
+      112,
+      208,
+      304,
+      400,
+      512,
+      752,
+      1008,
+      1504,
+      2000,
+      2512,
+      3008,
+      4000,
+      5008,
+      6000,
+      7008,
+      8000,
+      9008,
+      10000
+    ],
+    "multiple": 16,
+    "files": [
+      "gate_0.safetensors",
+      "gate_1.safetensors",
+      "gate_2.safetensors"
+    ]
+  },
+  "event_thresholds": {
+    "collective_anomaly": 0.924142,
+    "mean_shift": 0.880797,
+    "point_anomaly": 0.939913,
+    "trend_shift": 0.817574,
+    "variance_shift": 0.85
+  },
+  "gate_thresholds": {
+    "default": 0.95,
+    "balanced": 0.48
+  },
+  "seasonality": {
+    "candidate_periods": [
+      7,
+      12,
+      24,
+      52
+    ]
+  }
+}

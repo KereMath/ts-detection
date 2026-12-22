@@ -1,0 +1,57 @@
+"""The released weights and code against reference outputs of the code that produced the results of the thesis.
+
+The reference values were computed on a GPU; the tolerance covers the difference between devices.
+"""
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from tsdetect import Detector, seasonality
+from tsdetect.detector import regions
+from tsdetect.labels import EVENT_TYPES
+
+DATA = np.load(Path(__file__).resolve().parent.parent / "examples" / "examples.npz")
+INFO = json.loads(str(DATA["info"]))
+CASES = range(len(INFO))
+
+
+@pytest.fixture(scope="module")
+def detector():
+    return Detector(device="cpu")
+
+
+@pytest.mark.parametrize("j", CASES)
+@pytest.mark.parametrize("version", ["raw", "adjusted"])
+def test_network_and_gate(detector, j, version):
+    reference = INFO[j][version]
+    x = DATA[f"series_{j}"] if version == "raw" else DATA[f"adjusted_{j}"]
+    events, base, gate = detector.probabilities(x)
+    assert np.abs(events.max(1) - np.array(reference["peaks"])).max() < 5e-3
+    assert np.abs(base - np.array(reference["base_probabilities"])).max() < 5e-3
+    assert abs(gate - reference["gate"]) < 5e-3
+    result = detector.predict(x, deseasonalize=False, gate_threshold=None)
+    assert result.base == reference["base"]
+    assert result.event_types == reference["events"]
+    found = sorted(([e.type, e.start, e.end] for e in regions(events, detector.thresholds)), key=lambda r: (EVENT_TYPES.index(r[0]), r[1]))
+    assert found == reference["regions"]
+
+
+@pytest.mark.parametrize("j", CASES)
+def test_seasonality_step(j):
+    x = DATA[f"series_{j}"]
+    out = seasonality.process_seasonality(x, cfg=seasonality.CFG)
+    assert out["seasonality_type"] == INFO[j]["extractor"]["type"]
+    assert [int(p) for p in out["periods"]] == INFO[j]["extractor"]["periods"]
+    assert np.abs(np.asarray(out["adjusted"], float) - DATA[f"adjusted_{j}"]).max() < 1e-3 * max(1.0, float(np.std(x)))
+
+
+@pytest.mark.parametrize("j", CASES)
+def test_pipeline(detector, j):
+    reference = INFO[j]["adjusted"]
+    result = detector.predict(DATA[f"series_{j}"])
+    gate_fires = reference["gate"] >= detector.config["gate_thresholds"]["default"]
+    base, events = ("stationary", []) if gate_fires else (reference["base"], reference["events"])
+    assert (result.base, result.event_types, result.seasonal_periods) == (base, events, INFO[j]["extractor"]["periods"])
+    assert result.stationary == (base == "stationary" and not events and not INFO[j]["extractor"]["periods"])

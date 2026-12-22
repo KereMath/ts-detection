@@ -1,0 +1,194 @@
+# ts-detection
+
+A detector that describes a univariate time series: its **base type**, the **events** in it and **where** each event is, and from these whether the series is **stationary**.
+
+| | |
+|---|---|
+| Base types | `stationary`, `deterministic_trend`, `stochastic_trend`, `volatility` |
+| Event types | `point_anomaly`, `collective_anomaly`, `mean_shift`, `variance_shift`, `trend_shift` |
+| Also reported | seasonal periods, the location of every event, the stationarity decision |
+| Input | one series of 50 to 10,000 points, any scale |
+
+Classical unit-root and stationarity tests give one answer for the whole series. This system gives the reason and the place: a series can be a random walk with a mean shift at point 385, or stationary with three outliers.
+
+## Pipeline
+
+```
+series
+  │
+  ▼
+seasonality extraction      finds the seasonal periods and removes the seasonal component
+  │
+  ▼
+standardize, pad            own mean and standard deviation; zero padding with a validity mask
+  │
+  ├──► segmentation network     8-level 1D U-Net, ensemble of 5
+  │      per time step: probability of each of the 5 event types
+  │      per series:    probability of each of the 4 base types
+  │
+  └──► stationarity gate        InceptionTime, ensemble of 3
+         per series: probability of "stationary and event-free"
+  │
+  ▼
+decision
+  gate score ≥ threshold  →  stationary, no events
+  otherwise               →  base type with the highest probability;
+                             an event wherever its probability reaches the threshold of its type
+```
+
+The series is stationary when the base type is `stationary`, no event is found and no seasonal period is found.
+
+## Install
+
+```bash
+git clone https://github.com/KereMath/ts-detection.git
+cd ts-detection
+pip install -e .
+```
+
+Python 3.10 or newer. The weights (about 320 MB) are in `weights/`. A GPU is not needed for inference.
+
+## Use
+
+```python
+import numpy as np
+from tsdetect import Detector
+
+detector = Detector()                     # loads weights/ once
+x = np.loadtxt("series.csv")              # one value per line
+
+result = detector.predict(x)
+result.stationary        # False
+result.base              # 'stochastic_trend'
+result.seasonal_periods  # [24]
+result.events            # [Event(type='collective_anomaly', start=60, end=85, location=60, score=0.9999)]
+```
+
+`start` and `end` bound the region (end excluded). `location` is the time step of the highest probability for a point anomaly, the midpoint of the region for a shift, and the start for a collective anomaly. `result.event_probabilities` holds the probabilities at every time step, `result.to_dict()` a JSON-ready summary.
+
+Options of `predict`:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `deseasonalize` | `True` | run the seasonality step first |
+| `candidate_periods` | `7, 12, 24, 52` | periods the seasonality step may choose from |
+| `gate_threshold` | `"default"` (0.95) | `"balanced"` (0.48), a number, or `None` to switch the gate off |
+
+The two gate thresholds were both chosen on validation data. 0.95 gives the best exact match when event-free stationary series are rare (1 group in 45); 0.48 is the balanced choice when they are as common as everything else.
+
+From the command line:
+
+```bash
+python scripts/predict.py series.csv
+python examples/quickstart.py            # ten example series with their true labels
+```
+
+## Method
+
+**Seasonality extraction.** The seasonality detection and extraction pipeline of BeTiSe, written by Pınar Cemre Yazıcı (`tsdetect/seasonality.py`, unchanged code, MIT license). It looks for the candidate periods with periodogram, decomposition and Fourier evidence, also tests for seasonal ARMA structure, and removes what it finds. The networks never see seasonality in training; this step is what makes seasonal series usable.
+
+**Segmentation network.** A one-dimensional U-Net with 8 pooling levels (15.6 M parameters, receptive field 9,204 points). Its decoder gives five probabilities at every time step, one per event type; its bottleneck, pooled over the observed part of the series, gives the base type. Series are padded to one of 15 lengths between 256 and 10,240, and batch normalization keeps separate running statistics for each padded length. Five networks trained with different seeds are averaged.
+
+**Stationarity gate.** A separate InceptionTime classifier trained for a single question, on equal numbers of event-free stationary series and other series. It exists because the segmentation network alone misses many event-free stationary series (recall 0.788 on the balanced set below): one false event anywhere in the series is enough.
+
+**Thresholds.** One threshold per event type, chosen on the validation set by coordinate ascent on exact match. They are stored in `weights/config.json`.
+
+## Results
+
+Synthetic benchmark generated with [BeTiSe](https://doi.org/10.3390/cmsf2026016024), series of 50 to 10,000 points. Training used 45 combinations of a base type with at most two event types. *Unseen* combinations carry three to five event types and were never trained on. Exact match means the base type and the whole set of event types are correct. Figures are for the segmentation ensemble; the gate at 0.95 leaves them unchanged.
+
+| Test set | Series | Exact match | Base accuracy | Event-set accuracy |
+|---|---|---|---|---|
+| Seen combinations | 22,500 | 0.790 | 0.941 | 0.828 |
+| Unseen combinations | 5,394 | 0.730 | 0.969 | 0.742 |
+| Seen combinations, fresh | 22,500 | 0.789 | | |
+| Unseen combinations, fresh | 5,397 | 0.742 | | |
+
+The fresh sets were used once, at the end, and entered no choice. The network was chosen with the first unseen set after its results were seen; every other choice and every threshold comes from the validation set.
+
+**Location.** Point anomalies are found at the exact time step (event-level F1 0.906 on seen and 0.935 on unseen combinations, with zero tolerance). Break points of shifts are found within 5 points with an F1 of 0.900 on seen and 0.869 on unseen combinations.
+
+**Stationarity decision** on 22,000 event-free stationary series and 22,000 other series:
+
+| Method | Precision | Recall | F1 |
+|---|---|---|---|
+| ADF | 0.736 | 0.927 | 0.821 |
+| KPSS | 0.797 | 0.860 | 0.827 |
+| ADF or KPSS | 0.725 | 0.970 | 0.830 |
+| This system, gate at 0.95 | 0.984 | 0.865 | 0.921 |
+| This system, gate at 0.48 | 0.963 | 0.979 | 0.971 |
+
+**Seasonal series.** 4,400 synthetic series with a seasonal component added to a base type and at most one event; the networks were not retrained. Exact match of base type and event:
+
+| Series | Count | Without the seasonality step | With it |
+|---|---|---|---|
+| One seasonal period | 1,200 | 0.49 | 0.81 |
+| Two seasonal periods | 800 | 0.49 | 0.84 |
+| No seasonality (control) | 1,200 | 0.79 | 0.79 |
+
+**Real series.** On 13 labelled real series from the literature the network found the base type of all 13 and the full label of 8. Most errors were false events: 4 of the 10 event-free series received one. The series are not redistributed here.
+
+## Training
+
+The released weights were trained with the procedure below. The scripts are a cleaned version of the code that produced them: on the validation set they reproduce the recorded decisions for all 2,700 series, and the threshold rules reproduce the released thresholds. A full training run has not been repeated with this version.
+
+```bash
+python scripts/train_unet.py --data <package> --out <weights>     # 5 networks, then event thresholds
+python scripts/train_gate.py --data <package> --out <weights> \
+       --stationary more.npz --threshold-set extra.npz           # 3 gates, then gate thresholds
+python scripts/evaluate.py   --data <package> --weights <weights> --split validation
+```
+
+- **Segmentation network:** Adam, learning rate 1e-3, mixed precision, batches of 64 series from one padded length (fewer for long series, at most 320,000 points). Loss: cross-entropy for the base type plus weighted binary cross-entropy for the event types over the observed time steps. Targets: an anomaly marks its own time steps; a shift marks a band of `max(2, 2% of the length)` points on each side of its break point. Before every validation pass the batch-normalization statistics of each padded length are estimated again. Early stopping with patience 10; seeds 0 to 4.
+- **Gate:** 176,000 series, half event-free stationary, half taken equally from the other 44 groups, with the same length distribution on both sides. Binary cross-entropy, early stopping with patience 6 on a class-balanced validation loss; seeds 0 to 2.
+
+**Training data.** 449,999 synthetic series in 45 groups (10,000 per group), generated with the BeTiSe fork [cemre-yazc/betise](https://github.com/cemre-yazc/betise) at commit `f652c289`; 2,700 of them (60 per group) are the validation set. The data (8.2 GB) is not part of this repository. The scripts read it in this layout:
+
+| File | Content |
+|---|---|
+| `egitim_h_SON.npz` | `values`: all series end to end (float64); `lengths` |
+| `egitim_h_SON.json` | one record per series; `grup` is its group number |
+| `olaylar_egitim_h_SON.json` | per series, its events as `[type, start, end]` |
+| `gruplar.json` | group number → base type (`taban`) and event types (`tipler`) |
+| `dogrulama_idx.npy` | indices of the validation series |
+
+The gate needs more event-free stationary series than the 10,000 in this data; they are passed as a separate `.npz` file with `values` and `lengths`.
+
+## Repository
+
+```
+tsdetect/            the package
+  detector.py          pipeline and decision
+  seasonality.py       seasonality extraction (BeTiSe, P. C. Yazıcı)
+  unet.py  gate.py     the two networks
+  preprocess.py        standardization, padding levels
+  training/            data reader, training loops, threshold selection
+weights/             5 + 3 networks (safetensors), config.json, model card
+scripts/             predict, train_unet, train_gate, evaluate, push_to_hub
+examples/            ten example series and a quick-start script
+tests/               the released weights against reference outputs
+```
+
+`weights/` is laid out as a Hugging Face model repository. After `python scripts/push_to_hub.py <user>/<name>`, the weights load with `Detector.from_pretrained("<user>/<name>")`.
+
+```bash
+pip install -e ".[test]" && pytest
+```
+
+## Limitations
+
+- Trained on synthetic data from one generator, on series of 50 to 10,000 points. Longer series are processed but were not evaluated.
+- Short series are hard: exact match is 0.59 on series of 50 to 100 points and 0.81 to 0.90 on longer ones (seen combinations).
+- Events are sometimes reported where there are none: 14% of the event-free series of the seen test set received at least one event.
+- Shifts are located within a few points, not at the exact point.
+- In the data, events of different types are at least 10 points apart; overlapping events were not measured.
+- The seasonality step looks only for the candidate periods it is given, can report a period that is not there (76 of the 1,200 control series) and takes about 10 seconds on a series of 10,000 points.
+- One variable at a time.
+
+## Credits
+
+This repository accompanies the M.S. thesis *Classification of Time Series Data Based on Statistical Properties Using Machine Learning Models* by Kerem Recep Gür (Middle East Technical University, Department of Computer Engineering).
+
+The seasonality extraction is by Pınar Cemre Yazıcı and is part of the BeTiSe project; its license is in `third_party/betise/LICENSE`. The training data comes from the BeTiSe generator:
+
+> Gür, K., Yazıcı, P., Erkaya, P., Türkmen, Y., Baytak, B., Güzel, İ., Karagöz, P., Yozgatlıgil, C. (2026). BeTiSe: A Comprehensive Benchmark Dataset for Univariate Time Series Stationarity and Structural Analysis. *Computer Sciences & Mathematics Forum*, 16(1), 24. https://doi.org/10.3390/cmsf2026016024
