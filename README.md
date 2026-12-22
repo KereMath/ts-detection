@@ -184,7 +184,7 @@ python scripts/evaluate.py   --data <package>/unet --weights <weights> --split v
 - **Segmentation network:** Adam, learning rate 1e-3, mixed precision, batches of 64 series from one padded length (fewer for long series, at most 320,000 points). Loss: cross-entropy for the base type plus weighted binary cross-entropy for the event types over the observed time steps. Targets: an anomaly marks its own time steps; a shift marks a band of `max(2, 2% of the length)` points on each side of its break point. Before every validation pass the batch-normalization statistics of each padded length are estimated again. Early stopping with patience 10; seeds 0 to 4.
 - **Gate:** 176,000 series, half event-free stationary, half taken equally from the other 44 groups, with the same length distribution on both sides. Binary cross-entropy, early stopping with patience 6 on a class-balanced validation loss; seeds 0 to 2.
 
-**Training data.** Synthetic series generated with the BeTiSe fork [cemre-yazc/betise](https://github.com/cemre-yazc/betise) at commit `f652c289`. The data package (11.6 GB) is not part of this repository. It has one folder per network, each holding everything that network was trained on, and its own README:
+**Training data.** Synthetic series generated with [BeTiSe](https://github.com/ismailguzel/betise). The data package (11.6 GB) is not part of this repository. It has one folder per network, each holding everything that network was trained on, and its own README:
 
 | Folder | File | Content |
 |---|---|---|

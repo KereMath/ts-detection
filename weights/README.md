@@ -98,7 +98,7 @@ Seasonal series (not seen in training), exact match without → with the seasona
 
 ## Training data
 
-449,999 synthetic series in 45 groups, generated with the BeTiSe fork `cemre-yazc/betise` at commit `f652c289`; 2,700 are the validation set. The gate was trained on 176,000 series, half of them event-free stationary.
+449,999 synthetic series in 45 groups, generated with [BeTiSe](https://github.com/ismailguzel/betise); 2,700 are the validation set. The gate was trained on 176,000 series, half of them event-free stationary.
 
 ## Limitations
 

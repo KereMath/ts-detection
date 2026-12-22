@@ -1,8 +1,8 @@
 """Seasonality detection and extraction: the first step of the detector.
 
-Author : Pınar Cemre Yazıcı (BeTiSe project).
-Source : BeTiSe_Seasonality_Detection_Extraction_Pipeline.ipynb in https://github.com/cemre-yazc/betise
-         (commit cc75202f), code cells 2, 4, 6 and 8. Cell 4 (period evidence) is the version the author
+Author : Pınar Cemre Yazıcı (BeTiSe project, https://github.com/ismailguzel/betise).
+Source : the author's notebook BeTiSe_Seasonality_Detection_Extraction_Pipeline.ipynb,
+         code cells 2, 4, 6 and 8. Cell 4 (period evidence) is the version the author
          revised on 20 December 2026: a linear trend and at most one level shift are removed before the
          period evidence is computed.
 License: MIT, see third_party/betise/LICENSE.
