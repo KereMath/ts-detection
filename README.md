@@ -74,13 +74,35 @@ Options of `predict`:
 | `candidate_periods` | `7, 12, 24, 52` | periods the seasonality step may choose from |
 | `gate_threshold` | `"default"` (0.95) | `"balanced"` (0.48), a number, or `None` to switch the gate off |
 
-The two gate thresholds were both chosen on validation data. 0.95 gives the best exact match when event-free stationary series are rare (1 group in 45); 0.48 is the balanced choice when they are as common as everything else.
+`series` is any one-dimensional array of at least 16 values without missing values; the scale does not matter. One series per call.
+
+**Which gate threshold.** Both were chosen on validation data and both are in `weights/config.json`. Use the default when you want the description of the series, and `"balanced"` when only the stationarity answer matters:
+
+| `gate_threshold` | Exact match, seen combinations | Stationarity F1, balanced set |
+|---|---|---|
+| `"default"` (0.95) | 0.790 | 0.921 |
+| `"balanced"` (0.48) | 0.781 | 0.971 |
+| `None` (no gate) | 0.790 | 0.876 |
+
+**The gate alone.** For the stationarity question the gate can be used without the segmentation network. It loads about 5 MB instead of 320 MB and reaches F1 0.970 on the balanced set:
+
+```python
+from tsdetect import StationarityClassifier
+
+gate = StationarityClassifier()
+answer = gate.predict(x)                  # threshold="balanced"; "default" or a number also work
+answer.stationary        # True when the score reaches the threshold and no seasonal period is found
+answer.score             # probability that the series is stationary and event-free
+```
 
 From the command line:
 
 ```bash
-python scripts/predict.py series.csv
-python examples/quickstart.py            # ten example series with their true labels
+python scripts/predict.py series.csv                       # one value per line, or one comma-separated line
+python scripts/predict.py table.csv --column value         # a table with a header
+python scripts/predict.py series.csv --gate balanced
+python scripts/predict.py series.csv --stationarity-only   # the gate alone
+python examples/quickstart.py                              # ten example series with their true labels
 ```
 
 ## Method
@@ -117,6 +139,7 @@ The fresh sets were used once, at the end, and entered no choice. The network wa
 | ADF or KPSS | 0.725 | 0.970 | 0.830 |
 | This system, gate at 0.95 | 0.984 | 0.865 | 0.921 |
 | This system, gate at 0.48 | 0.963 | 0.979 | 0.971 |
+| Gate alone, at 0.48 | 0.964 | 0.977 | 0.970 |
 
 **Seasonal series.** 4,400 synthetic series with a seasonal component added to a base type and at most one event; the networks were not retrained. Exact match of base type and event:
 
@@ -127,6 +150,26 @@ The fresh sets were used once, at the end, and entered no choice. The network wa
 | No seasonality (control) | 1,200 | 0.79 | 0.79 |
 
 **Real series.** On 13 labelled real series from the literature the network found the base type of all 13 and the full label of 8. Most errors were false events: 4 of the 10 event-free series received one. The series are not redistributed here.
+
+## Reproducing the results
+
+Every number above except the real series is computed by one script from the test data package (1.9 GB, not part of this repository):
+
+```bash
+python scripts/reproduce.py --data <test package>                           # every table
+python scripts/reproduce.py --data <test package> --table main location     # some of them
+```
+
+| `--table` | Prints | Folders of the package |
+|---|---|---|
+| `main` | the first table with and without the gate, exact match by length, false events | `seen/`, `unseen/`, `seen_fresh/`, `unseen_fresh/` |
+| `location` | point anomalies and break points of shifts | the same four |
+| `stationarity` | the stationarity table, with the ADF and KPSS rows | `stationarity/` |
+| `seasonal` | the seasonal table, the periods found and the false periods | `seasonal/` |
+
+With a GPU the networks take a few minutes; on a CPU the whole run takes a few hours. The ADF and KPSS tests and the seasonality step always run on the CPU, in `--workers` processes; `--cache <directory>` keeps their outputs for a later run, and `--out <file>` writes every number as JSON. The package has its own README with the format of the files, which is that of the training data.
+
+A rerun is not bit-identical to the recorded run. On another device or with other library versions, one or two series of a test set change their decision, the edge of a detected region can move by a point, and a few seasonal ARMA fits end differently. On our rerun every number of the tables above came out within 0.002 of the recorded one, and most are identical. The closest call is the exact match on unseen combinations: 3,940 of 5,394 series in the recorded run (0.7304, given as 0.730), 3,941 in the rerun (0.731).
 
 ## Training
 
@@ -167,12 +210,12 @@ tsdetect/            the package
   preprocess.py        standardization, padding levels
   training/            data reader, training loops, threshold selection
 weights/             5 + 3 networks (safetensors), config.json, model card
-scripts/             predict, train_unet, train_gate, evaluate, push_to_hub
+scripts/             predict, reproduce, train_unet, train_gate, evaluate, push_to_hub
 examples/            ten example series and a quick-start script
-tests/               the released weights against reference outputs
+tests/               the released weights against reference outputs, the location measures
 ```
 
-`weights/` is laid out as a Hugging Face model repository. After `python scripts/push_to_hub.py <user>/<name>`, the weights load with `Detector.from_pretrained("<user>/<name>")`.
+`weights/` is laid out as a Hugging Face model repository. After `python scripts/push_to_hub.py <user>/<name>`, the weights load with `Detector.from_pretrained("<user>/<name>")`; `StationarityClassifier.from_pretrained("<user>/<name>")` downloads only the gate.
 
 ```bash
 pip install -e ".[test]" && pytest

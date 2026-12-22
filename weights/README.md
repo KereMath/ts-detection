@@ -22,7 +22,7 @@ Code, training scripts and tests: https://github.com/KereMath/ts-detection
 
 ## Files
 
-One model repository holds the whole system. The parts can also be used on their own: `gate_threshold=None` gives the answer of the segmentation ensemble alone, and `result.gate_score` is the score of the gate alone.
+One model repository holds the whole system. `Detector` downloads all of it (320 MB); `StationarityClassifier` downloads only the gate (5 MB).
 
 | File | Content |
 |---|---|
@@ -49,6 +49,16 @@ result.seasonal_periods  # [24]
 result.events            # [Event(type='collective_anomaly', start=60, end=85, location=60, score=0.9999)]
 ```
 
+The gate alone, when only the stationarity answer is needed:
+
+```python
+from tsdetect import StationarityClassifier
+
+gate = StationarityClassifier.from_pretrained("<this repository's id>")
+answer = gate.predict(np.loadtxt("series.csv"))
+answer.stationary, answer.score
+```
+
 ## How it decides
 
 1. **Seasonality extraction** finds seasonal periods (candidates 7, 12, 24, 52 unless others are given) and removes the seasonal component. This step is the BeTiSe seasonality pipeline by Pınar Cemre Yazıcı; it has no trained weights.
@@ -57,7 +67,15 @@ result.events            # [Event(type='collective_anomaly', start=60, end=85, l
 4. The **stationarity gate** gives the probability that the series is stationary and event-free.
 5. If the gate score reaches its threshold, the answer is "stationary, no events". Otherwise the base type is the most probable one, and an event is reported wherever its probability reaches the threshold of its type.
 
-Gate thresholds: 0.95 by default (best exact match when event-free stationary series are rare), 0.48 as the balanced choice.
+Both gate thresholds are in `config.json`, and `predict` takes either of them, a number, or `None` for no gate:
+
+| `gate_threshold` | Use | Exact match, seen combinations | Stationarity F1, balanced set |
+|---|---|---|---|
+| `"default"` (0.95) | describing the series | 0.790 | 0.921 |
+| `"balanced"` (0.48) | only the stationarity answer | 0.781 | 0.971 |
+| `None` | no gate | 0.790 | 0.876 |
+
+The gate alone reaches F1 0.970 at 0.48.
 
 ## Results
 
@@ -75,6 +93,8 @@ The network was chosen with the first unseen set after its results were seen; th
 Stationarity decision on 22,000 event-free stationary series and 22,000 other series: F1 0.971 with the gate at 0.48 and 0.921 at 0.95, against 0.830 for the best rule built from ADF and KPSS.
 
 Seasonal series (not seen in training), exact match without → with the seasonality step: 0.49 → 0.81 for one seasonal period, 0.49 → 0.84 for two.
+
+`scripts/reproduce.py` in the code repository computes these numbers from the test data package.
 
 ## Training data
 

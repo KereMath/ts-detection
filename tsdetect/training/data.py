@@ -1,4 +1,4 @@
-"""Training data: the two folders of the data package, the targets at every time step and batches of one padding level."""
+"""Readers of the data packages (training and test), the targets at every time step and batches of one padding level."""
 import json
 import struct
 import zipfile
@@ -55,8 +55,12 @@ class SeriesFile:
     def __len__(self):
         return len(self.lengths)
 
+    def raw(self, i):
+        """Series i as generated."""
+        return np.asarray(self.values[self.start[i]:self.end[i]], dtype=np.float64)
+
     def __getitem__(self, i):
-        return znorm(np.asarray(self.values[self.start[i]:self.end[i]], dtype=np.float64))
+        return znorm(self.raw(i))
 
 
 class Package(SeriesFile):
@@ -74,6 +78,20 @@ class Package(SeriesFile):
 
     def view(self, index):
         return SeriesView(self, index)
+
+
+class LabelledSet(SeriesFile):
+    """A folder of the test data package: series, the label of every series and the location of its events.
+    `base` is -1 where a record has no base type."""
+
+    def __init__(self, root):
+        root = Path(root)
+        super().__init__(root / SERIES)
+        self.records = json.loads((root / RECORDS).read_text(encoding="utf-8"))
+        self.events = json.loads((root / EVENTS).read_text(encoding="utf-8"))
+        assert len(self.records) == len(self.events) == len(self.lengths)
+        self.base = np.array([BASE_TYPES.index(r["base"]) if r["base"] else -1 for r in self.records], np.int64)
+        self.event_set = np.array([[name in r["events"] for name in EVENT_TYPES] for r in self.records], bool)
 
 
 class SeriesView:

@@ -5,6 +5,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from ..detector import regions
 from ..labels import BASE_TYPES, EVENT_TYPES
 from ..unet import LevelBatchNorm1d, SegmentationUNet
 
@@ -138,15 +139,16 @@ def train_unet(train, validation, seed, device, depth=8, max_epochs=80, patience
     return model, history
 
 
-def ensemble(models, data, device, amp=True):
+def ensemble(models, data, device, amp=True, thresholds=None):
     """Ensemble outputs on a LevelSet, in the order of the set. The probabilities of the networks are averaged at every time
     step; `peaks` (N, 5) is the highest averaged probability of each event type in the series, `base` (N, 4) the averaged base
-    probabilities."""
+    probabilities. With the event `thresholds`, the detected events of every series (a list of Event) are returned as well."""
     device = torch.device(device)
     for model in models:
         model.eval()
     peaks = np.zeros((data.size, len(EVENT_TYPES)), np.float32)
     base = np.zeros((data.size, len(BASE_TYPES)), np.float32)
+    found = [None] * data.size
     with torch.no_grad():
         for b, rows in data.batches(inference=True):
             x, _, _ = data.get(b, rows, device)
@@ -156,6 +158,10 @@ def ensemble(models, data, device, amp=True):
                 p = p + torch.sigmoid(events) * x[:, 1:2]
                 q = q + torch.softmax(base_logits, 1)
             index = data.blocks[b]["index"][rows.numpy()]
-            peaks[index] = (p / len(models)).amax(-1).cpu().numpy()
+            p = p / len(models)
+            peaks[index] = p.amax(-1).cpu().numpy()
             base[index] = (q / len(models)).cpu().numpy()
-    return peaks, base
+            if thresholds is not None:
+                for i, row, n in zip(index, p.cpu().numpy(), data.blocks[b]["n"][rows].tolist()):
+                    found[i] = regions(row[:, :n], thresholds)
+    return (peaks, base) if thresholds is None else (peaks, base, found)

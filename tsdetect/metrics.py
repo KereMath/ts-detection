@@ -1,7 +1,7 @@
-"""Series-level measures. A label is a base type and a set of event types."""
+"""Series-level and location measures. A label is a base type and a set of event types."""
 import numpy as np
 
-from .labels import EVENT_TYPES
+from .labels import EVENT_TYPES, SHIFT_TYPES
 
 
 def decide(peaks, base, thresholds):
@@ -40,3 +40,59 @@ def binary(truth, score, threshold):
     f1 = 2 * tp / (2 * tp + fp + fn) if 2 * tp + fp + fn else None
     return {"threshold": float(threshold), "tp": tp, "fn": fn, "fp": fp, "tn": tn, "precision": precision, "recall": recall,
             "accuracy": (tp + tn) / max(1, len(truth)), "f1": f1}
+
+
+def rates(tp, predicted, true):
+    """Precision, recall and F1 from the number of matches, of predictions and of true items."""
+    return {"tp": int(tp), "predicted": int(predicted), "true": int(true), "precision": tp / predicted if predicted else None,
+            "recall": tp / true if true else None, "f1": 2 * tp / (predicted + true) if predicted + true else None}
+
+
+def matched(true, predicted, tolerance):
+    """Size of the largest one-to-one matching (Hungarian algorithm) of true and predicted positions at most `tolerance` apart."""
+    if not len(true) or not len(predicted):
+        return 0
+    from scipy.optimize import linear_sum_assignment
+    cost = np.abs(np.subtract.outer(np.asarray(true, float), np.asarray(predicted, float)))
+    cost[cost > tolerance] = 1e9
+    rows, columns = linear_sum_assignment(cost)
+    return int((cost[rows, columns] <= tolerance).sum())
+
+
+def event_f1(events, found, name="point_anomaly", tolerance=0):
+    """Event-level precision, recall and F1 of one event type over a set of series.
+
+    events  per series, the true events [type, start, end]
+    found   per series, the detected events (Event)
+    A true event at `start` and a detected event at `location` are matched one to one inside a series when they are at most
+    `tolerance` points apart. Detected events count in every series, also where the type is absent."""
+    tp = true = predicted = 0
+    for ev, fo in zip(events, found):
+        g = [a for t, a, _ in ev if t == name]
+        p = [e.location for e in fo if e.type == name]
+        tp, true, predicted = tp + matched(g, p, tolerance), true + len(g), predicted + len(p)
+    return rates(tp, predicted, true)
+
+
+def change_point_f1(events, found, tolerance=5):
+    """Precision, recall and F1 of the break points of shifts, counted as in the TCPD benchmark (van den Burg and Williams, 2020).
+
+    The true change points are the break points of the three shift types, the detected ones the locations of the detected
+    shifts (region midpoints), all types together. In the order of the series, every break point takes the nearest detected
+    change point within `tolerance` that is not taken yet. Whatever lies within `tolerance` of a point or collective anomaly
+    is ignored, true and detected alike."""
+    tp = true = predicted = 0
+    for ev, fo in zip(events, found):
+        ignored = [(a - tolerance, max(b, a + 1) - 1 + tolerance) for t, a, b in ev if t not in SHIFT_TYPES]
+
+        def counted(k):
+            return not any(lo <= k <= hi for lo, hi in ignored)
+        g = sorted(a for t, a, _ in ev if t in SHIFT_TYPES and counted(a))
+        p = sorted(e.location for e in fo if e.type in SHIFT_TYPES and counted(e.location))
+        taken = set()
+        for a in g:
+            near = [(abs(k - a), j) for j, k in enumerate(p) if j not in taken and abs(k - a) <= tolerance]
+            if near:
+                taken.add(min(near)[1])
+        tp, true, predicted = tp + len(taken), true + len(g), predicted + len(p)
+    return rates(tp, predicted, true)

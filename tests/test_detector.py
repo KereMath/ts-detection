@@ -55,3 +55,25 @@ def test_pipeline(detector, j):
     base, events = ("stationary", []) if gate_fires else (reference["base"], reference["events"])
     assert (result.base, result.event_types, result.seasonal_periods) == (base, events, INFO[j]["extractor"]["periods"])
     assert result.stationary == (base == "stationary" and not events and not INFO[j]["extractor"]["periods"])
+
+
+def test_stationarity_classifier(detector):
+    from tsdetect import StationarityClassifier
+    classifier = StationarityClassifier(device="cpu")
+    for j in CASES:
+        x = DATA[f"adjusted_{j}"]
+        _, _, gate = detector.probabilities(x)
+        assert abs(classifier.score(x) - gate) < 1e-6
+        for name in ("balanced", "default"):
+            answer = classifier.predict(DATA[f"series_{j}"], threshold=name)
+            assert answer.seasonal_periods == INFO[j]["extractor"]["periods"]
+            assert answer.stationary == (gate >= detector.config["gate_thresholds"][name] and not answer.seasonal_periods)
+
+
+def test_input_checks(detector):
+    with pytest.raises(ValueError, match="at least 16"):
+        detector.predict(np.arange(10.0))
+    with pytest.raises(ValueError, match="missing or infinite"):
+        detector.predict(np.r_[np.arange(30.0), np.nan])
+    with pytest.raises(ValueError, match="unknown gate threshold"):
+        detector.predict(np.arange(30.0), gate_threshold="balance")

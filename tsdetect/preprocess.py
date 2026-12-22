@@ -1,9 +1,11 @@
-"""Standardization and padding.
+"""Seasonality step, standardization and padding.
 
 A series is standardized with its own mean and standard deviation and padded with
 zeros to a padding level. A validity mask marks the observed positions. The
 segmentation network and the stationarity gate use different level lists.
 """
+import dataclasses
+
 import numpy as np
 
 # Padding levels of the stationarity gate (multiples of 16).
@@ -15,6 +17,22 @@ def unet_levels(depth):
     """Padding levels of a U-Net with `depth` pooling steps: the base levels rounded up to a multiple of 2**depth."""
     multiple = 2 ** depth
     return tuple(sorted({-(-s // multiple) * multiple for s in GATE_LEVELS}))
+
+
+def remove_seasonality(x, candidate_periods=None):
+    """Seasonality step. Returns the adjusted series and the periods found. On failure the series passes unchanged."""
+    from . import seasonality
+    cfg = seasonality.CFG
+    if candidate_periods is not None:
+        cfg = dataclasses.replace(cfg, candidate_periods=tuple(int(p) for p in candidate_periods))
+    try:
+        out = seasonality.process_seasonality(x, cfg=cfg)
+        adjusted = np.asarray(out["adjusted"], dtype=float)
+        if len(adjusted) != len(x) or not np.isfinite(adjusted).all():
+            return x, []
+        return adjusted, [int(p) for p in out["periods"]]
+    except Exception:
+        return x, []
 
 
 def znorm(x):

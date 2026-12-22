@@ -10,7 +10,7 @@ from safetensors.torch import load_file
 
 from .gate import StationarityGate
 from .labels import BASE_TYPES, EVENT_TYPES, SHIFT_TYPES
-from .preprocess import pack, pad_length, znorm
+from .preprocess import pack, pad_length, remove_seasonality, znorm
 from .unet import SegmentationUNet
 
 DEFAULT_WEIGHTS = Path(__file__).resolve().parent.parent / "weights"
@@ -70,8 +70,18 @@ def regions(probabilities, thresholds):
     return sorted(out, key=lambda e: (e.start, e.type))
 
 
-def resolve_weights(source):
-    """A local directory, or a Hugging Face model id that is downloaded once and cached."""
+@dataclass
+class StationarityResult:
+    stationary: bool             # True when the gate score reaches the threshold and no seasonality is found
+    score: float                 # score of the stationarity gate: probability that the series is stationary and event-free
+    seasonal_periods: list       # periods found and removed by the seasonality step
+
+    def to_dict(self):
+        return {"stationary": self.stationary, "score": round(self.score, 4), "seasonal_periods": self.seasonal_periods}
+
+
+def resolve_weights(source, patterns=("config.json", "*.safetensors")):
+    """A local directory, or a Hugging Face model id; only the files matching `patterns` are downloaded, once, and cached."""
     if source is None:
         source = DEFAULT_WEIGHTS
     if Path(source).is_dir():
@@ -79,7 +89,44 @@ def resolve_weights(source):
     if source is DEFAULT_WEIGHTS:
         raise FileNotFoundError(f"no weights directory at {DEFAULT_WEIGHTS}; pass a directory or a Hugging Face model id")
     from huggingface_hub import snapshot_download
-    return Path(snapshot_download(str(source), allow_patterns=["config.json", "*.safetensors"]))
+    return Path(snapshot_download(str(source), allow_patterns=list(patterns)))
+
+
+def check_series(series):
+    """One-dimensional array of at least 16 finite values."""
+    x = np.asarray(series, dtype=float).ravel()
+    if len(x) < 16:
+        raise ValueError(f"the series has {len(x)} values; at least 16 are needed")
+    if not np.isfinite(x).all():
+        raise ValueError("the series holds missing or infinite values; fill or remove them first")
+    return x
+
+
+def gate_threshold_value(config, threshold):
+    """A threshold given by name ("default", "balanced"), as a number, or None (no gate) -> number or None."""
+    if not isinstance(threshold, str):
+        return None if threshold is None else float(threshold)
+    names = config.get("gate_thresholds", {})
+    if threshold not in names:
+        raise ValueError(f"unknown gate threshold {threshold!r}; use one of {sorted(names)}, a number or None")
+    return float(names[threshold])
+
+
+def load_gates(directory, config, device):
+    gates = []
+    for name in config.get("gate", {}).get("files", []):
+        model = StationarityGate()
+        model.load_state_dict(load_file(str(directory / name)), strict=True)
+        gates.append(model.to(device).eval())
+    return gates
+
+
+@torch.no_grad()
+def gate_score(gates, config, z, device):
+    """Mean probability of the gates for one standardized series."""
+    g = config["gate"]
+    batch = torch.from_numpy(pack(z, pad_length(len(z), g["levels"], g["multiple"]))).to(device)
+    return float(np.mean([torch.sigmoid(model(batch))[0].item() for model in gates]))
 
 
 class Detector:
@@ -95,11 +142,7 @@ class Detector:
             model = SegmentationUNet(self.config["unet"]["depth"], self.config["unet"]["levels"])
             model.load_state_dict(load_file(str(directory / name)), strict=True)
             self.unets.append(model.to(self.device).eval())
-        self.gates = []
-        for name in self.config.get("gate", {}).get("files", []):
-            model = StationarityGate()
-            model.load_state_dict(load_file(str(directory / name)), strict=True)
-            self.gates.append(model.to(self.device).eval())
+        self.gates = load_gates(directory, self.config, self.device)
         self.thresholds = [float(self.config["event_thresholds"][name]) for name in EVENT_TYPES]
 
     @classmethod
@@ -119,27 +162,11 @@ class Detector:
             logits, base_logits = model(batch)
             events += (torch.sigmoid(logits) * batch[:, 1:2])[0, :, :n].double().cpu().numpy()
             base += torch.softmax(base_logits, 1)[0].double().cpu().numpy()
-        score = float("nan")
-        if self.gates:
-            g = self.config["gate"]
-            batch = torch.from_numpy(pack(z, pad_length(n, g["levels"], g["multiple"]))).to(self.device)
-            score = float(np.mean([torch.sigmoid(model(batch))[0].item() for model in self.gates]))
+        score = gate_score(self.gates, self.config, z, self.device) if self.gates else float("nan")
         return (events / len(self.unets)).astype(np.float32), (base / len(self.unets)).astype(np.float32), score
 
     def deseasonalize(self, x, candidate_periods=None):
-        """Seasonality step. Returns the adjusted series and the periods found. On failure the series passes unchanged."""
-        from . import seasonality
-        cfg = seasonality.CFG
-        if candidate_periods is not None:
-            cfg = dataclasses.replace(cfg, candidate_periods=tuple(int(p) for p in candidate_periods))
-        try:
-            out = seasonality.process_seasonality(x, cfg=cfg)
-            adjusted = np.asarray(out["adjusted"], dtype=float)
-            if len(adjusted) != len(x) or not np.isfinite(adjusted).all():
-                return x, []
-            return adjusted, [int(p) for p in out["periods"]]
-        except Exception:
-            return x, []
+        return remove_seasonality(x, candidate_periods)
 
     def predict(self, series, deseasonalize=True, candidate_periods=None, gate_threshold="default"):
         """Describe one series.
@@ -147,18 +174,16 @@ class Detector:
         series            one-dimensional array of finite values
         deseasonalize     run the seasonality step first
         candidate_periods periods the seasonality step may choose from (default 7, 12, 24, 52)
-        gate_threshold    "default", "balanced", a number, or None to switch the gate off
+        gate_threshold    "default" (0.95: general use), "balanced" (0.48: when only the stationarity answer matters),
+                          a number, or None to switch the gate off
         """
-        x = np.asarray(series, dtype=float).ravel()
-        if len(x) < 16 or not np.isfinite(x).all():
-            raise ValueError("the series must have at least 16 finite values")
+        x = check_series(series)
+        gate_threshold = gate_threshold_value(self.config, gate_threshold)
         periods = []
         if deseasonalize:
             x, periods = self.deseasonalize(x, candidate_periods)
         events, base, score = self.probabilities(x)
-        if isinstance(gate_threshold, str):
-            gate_threshold = self.config.get("gate_thresholds", {}).get(gate_threshold)
-        if gate_threshold is not None and score >= float(gate_threshold):
+        if gate_threshold is not None and score >= gate_threshold:
             base_type, found = "stationary", []
         else:
             base_type, found = BASE_TYPES[int(base.argmax())], regions(events, self.thresholds)
@@ -166,3 +191,42 @@ class Detector:
                       seasonal_periods=periods, gate_score=score,
                       base_probabilities={name: float(p) for name, p in zip(BASE_TYPES, base)},
                       event_probabilities=events, series=x)
+
+
+class StationarityClassifier:
+    """The stationarity gate on its own: is the series stationary and event-free?
+    Loads only the gate (about 5 MB); from a Hugging Face model id only those files are downloaded."""
+
+    def __init__(self, weights=None, device=None):
+        directory = resolve_weights(weights, ("config.json", "gate_*.safetensors"))
+        self.config = json.loads((directory / "config.json").read_text(encoding="utf-8"))
+        self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+        self.gates = load_gates(directory, self.config, self.device)
+        if not self.gates:
+            raise FileNotFoundError(f"no stationarity gate in {directory}")
+
+    @classmethod
+    def from_pretrained(cls, source, device=None):
+        return cls(source, device)
+
+    def score(self, x):
+        """Gate score of one series as it is (no seasonality step)."""
+        return gate_score(self.gates, self.config, znorm(x), self.device)
+
+    def predict(self, series, deseasonalize=True, candidate_periods=None, threshold="balanced"):
+        """Is the series stationary and event-free?
+
+        series            one-dimensional array of finite values
+        deseasonalize     run the seasonality step first; a series with a seasonal period is not stationary
+        candidate_periods periods the seasonality step may choose from (default 7, 12, 24, 52)
+        threshold         "balanced" (0.48), "default" (0.95: fewer false "stationary" answers) or a number
+        """
+        x = check_series(series)
+        threshold = gate_threshold_value(self.config, threshold)
+        if threshold is None:
+            raise ValueError("the stationarity classifier needs a threshold")
+        periods = []
+        if deseasonalize:
+            x, periods = remove_seasonality(x, candidate_periods)
+        score = self.score(x)
+        return StationarityResult(stationary=score >= threshold and not periods, score=score, seasonal_periods=periods)
