@@ -1,0 +1,21 @@
+{
+  "format_version": 1,
+  "feature": "point_anomaly",
+  "source_model": "point_anomaly",
+  "architecture": "single_feature_cnn_bilstm",
+  "model_config": {
+    "cnn_channels": 64,
+    "kernel_size": 7,
+    "hidden_size": 64,
+    "dropout": 0.1
+  },
+  "source_checkpoint_sha256": "f215d445c5472466c888f57806f88caf093f943dca1b7fd2f1eb7281fec426dc",
+  "best_validation_epoch": 21,
+  "validation_selection_objective": "point_f1",
+  "best_validation_score": 0.9066432028156621,
+  "threshold": 0.5,
+  "min_run": null,
+  "min_duration_pct": null,
+  "weights_file": "model.safetensors",
+  "weights_sha256": "770b397647f1ca5fea3e77277b7e4f955bb6a93136980a380d7024f7f412fba3"
+}

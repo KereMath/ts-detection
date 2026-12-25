@@ -1,0 +1,311 @@
+{
+ "torch": "2.6.0+cu124",
+ "series": [
+  {
+   "point_anomaly": {
+    "peak": 0.004965,
+    "events": []
+   },
+   "collective_anomaly": {
+    "peak": 0.000205,
+    "events": []
+   },
+   "contextual_anomaly": {
+    "peak": 0.003948,
+    "events": []
+   },
+   "mean_shift": {
+    "peak": 0.00013,
+    "events": []
+   },
+   "variance_shift": {
+    "peak": 0.004964,
+    "events": []
+   },
+   "trend_shift": {
+    "peak": 0.596411,
+    "events": []
+   }
+  },
+  {
+   "point_anomaly": {
+    "peak": 7e-05,
+    "events": []
+   },
+   "collective_anomaly": {
+    "peak": 0.011445,
+    "events": []
+   },
+   "contextual_anomaly": {
+    "peak": 0.202274,
+    "events": []
+   },
+   "mean_shift": {
+    "peak": 0.999999,
+    "events": [
+     385
+    ]
+   },
+   "variance_shift": {
+    "peak": 0.042879,
+    "events": []
+   },
+   "trend_shift": {
+    "peak": 0.118456,
+    "events": []
+   }
+  },
+  {
+   "point_anomaly": {
+    "peak": 1.0,
+    "events": [
+     100,
+     205,
+     301
+    ]
+   },
+   "collective_anomaly": {
+    "peak": 0.003474,
+    "events": []
+   },
+   "contextual_anomaly": {
+    "peak": 0.12658,
+    "events": []
+   },
+   "mean_shift": {
+    "peak": 0.000251,
+    "events": []
+   },
+   "variance_shift": {
+    "peak": 0.047412,
+    "events": []
+   },
+   "trend_shift": {
+    "peak": 0.000467,
+    "events": []
+   }
+  },
+  {
+   "point_anomaly": {
+    "peak": 0.940888,
+    "events": [
+     87,
+     147
+    ]
+   },
+   "collective_anomaly": {
+    "peak": 0.000783,
+    "events": []
+   },
+   "contextual_anomaly": {
+    "peak": 0.710504,
+    "events": []
+   },
+   "mean_shift": {
+    "peak": 0.000193,
+    "events": []
+   },
+   "variance_shift": {
+    "peak": 0.170029,
+    "events": []
+   },
+   "trend_shift": {
+    "peak": 0.804214,
+    "events": [
+     252
+    ]
+   }
+  },
+  {
+   "point_anomaly": {
+    "peak": 0.0007,
+    "events": []
+   },
+   "collective_anomaly": {
+    "peak": 0.625706,
+    "events": [
+     [
+      79,
+      80
+     ],
+     [
+      81,
+      82
+     ],
+     [
+      84,
+      85
+     ]
+    ]
+   },
+   "contextual_anomaly": {
+    "peak": 0.828447,
+    "events": []
+   },
+   "mean_shift": {
+    "peak": 0.107082,
+    "events": []
+   },
+   "variance_shift": {
+    "peak": 0.006719,
+    "events": []
+   },
+   "trend_shift": {
+    "peak": 0.044565,
+    "events": []
+   }
+  },
+  {
+   "point_anomaly": {
+    "peak": 0.999858,
+    "events": [
+     30,
+     94,
+     142,
+     244,
+     348
+    ]
+   },
+   "collective_anomaly": {
+    "peak": 0.002261,
+    "events": []
+   },
+   "contextual_anomaly": {
+    "peak": 0.412427,
+    "events": []
+   },
+   "mean_shift": {
+    "peak": 0.000208,
+    "events": []
+   },
+   "variance_shift": {
+    "peak": 0.034318,
+    "events": []
+   },
+   "trend_shift": {
+    "peak": 0.982045,
+    "events": [
+     145,
+     204,
+     308,
+     364
+    ]
+   }
+  },
+  {
+   "point_anomaly": {
+    "peak": 0.03443,
+    "events": []
+   },
+   "collective_anomaly": {
+    "peak": 0.022006,
+    "events": []
+   },
+   "contextual_anomaly": {
+    "peak": 0.008602,
+    "events": []
+   },
+   "mean_shift": {
+    "peak": 1.0,
+    "events": [
+     1285
+    ]
+   },
+   "variance_shift": {
+    "peak": 0.0699,
+    "events": []
+   },
+   "trend_shift": {
+    "peak": 0.849487,
+    "events": [
+     1653,
+     2167
+    ]
+   }
+  },
+  {
+   "point_anomaly": {
+    "peak": 0.000562,
+    "events": []
+   },
+   "collective_anomaly": {
+    "peak": 0.009056,
+    "events": []
+   },
+   "contextual_anomaly": {
+    "peak": 0.783805,
+    "events": []
+   },
+   "mean_shift": {
+    "peak": 0.15202,
+    "events": []
+   },
+   "variance_shift": {
+    "peak": 0.002974,
+    "events": []
+   },
+   "trend_shift": {
+    "peak": 0.57769,
+    "events": []
+   }
+  },
+  {
+   "point_anomaly": {
+    "peak": 1.0,
+    "events": [
+     19,
+     48
+    ]
+   },
+   "collective_anomaly": {
+    "peak": 0.000425,
+    "events": []
+   },
+   "contextual_anomaly": {
+    "peak": 0.091429,
+    "events": []
+   },
+   "mean_shift": {
+    "peak": 0.001138,
+    "events": []
+   },
+   "variance_shift": {
+    "peak": 0.134765,
+    "events": []
+   },
+   "trend_shift": {
+    "peak": 0.042481,
+    "events": []
+   }
+  },
+  {
+   "point_anomaly": {
+    "peak": 0.222968,
+    "events": []
+   },
+   "collective_anomaly": {
+    "peak": 0.00056,
+    "events": []
+   },
+   "contextual_anomaly": {
+    "peak": 0.035485,
+    "events": []
+   },
+   "mean_shift": {
+    "peak": 0.000488,
+    "events": []
+   },
+   "variance_shift": {
+    "peak": 0.181441,
+    "events": []
+   },
+   "trend_shift": {
+    "peak": 0.959282,
+    "events": [
+     450,
+     3331
+    ]
+   }
+  }
+ ]
+}

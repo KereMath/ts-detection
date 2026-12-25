@@ -5,7 +5,7 @@ A detector that describes a univariate time series: its **base type**, the **eve
 | | |
 |---|---|
 | Base types | `stationary`, `deterministic_trend`, `stochastic_trend`, `volatility` |
-| Event types | `point_anomaly`, `collective_anomaly`, `mean_shift`, `variance_shift`, `trend_shift` |
+| Event types | `point_anomaly`, `collective_anomaly`, `mean_shift`, `variance_shift`, `trend_shift`; `contextual_anomaly` with an optional model |
 | Also reported | seasonal periods, the location of every event, the stationarity decision |
 | Input | one series of 50 to 10,000 points, any scale |
 
@@ -46,7 +46,7 @@ cd ts-detection
 pip install -e .
 ```
 
-Python 3.10 or newer. The weights (about 320 MB) are in `weights/`. A GPU is not needed for inference.
+Python 3.10 or newer. The weights (about 320 MB) are in `weights/`. A GPU is not needed for inference. The optional CNN–BiLSTM event models need torch 2.5 or newer (`pip install -e ".[event-models]"`).
 
 ## Use
 
@@ -73,6 +73,8 @@ Options of `predict`:
 | `deseasonalize` | `True` | run the seasonality step first |
 | `candidate_periods` | `7, 12, 24, 52` | periods the seasonality step may choose from |
 | `gate_threshold` | `"default"` (0.95) | `"balanced"` (0.48), a number, or `None` to switch the gate off |
+| `events` | `"unet"` | `"cnn_bilstm"`: take the five event types from the CNN–BiLSTM models instead of the segmentation network |
+| `contextual` | `False` | also look for contextual anomalies |
 
 `series` is any one-dimensional array of at least 16 values without missing values; the scale does not matter. One series per call.
 
@@ -95,6 +97,22 @@ answer.stationary        # True when the score reaches the threshold and no seas
 answer.score             # probability that the series is stationary and event-free
 ```
 
+**A second source of events.** The repository also carries six independent CNN–BiLSTM models written and trained by Pınar Cemre Yazıcı in the BeTiSe project (`tsdetect/betise_event_models/`, her code and weights unchanged, 1.9 MB). Each model looks for one event type: the five above and contextual anomalies.
+
+```python
+result = detector.predict(x, events="cnn_bilstm")   # the five event types from the CNN–BiLSTM models
+result = detector.predict(x, contextual=True)       # the default system, plus contextual anomalies
+result.event_source      # 'unet' or 'cnn_bilstm'
+```
+
+- With `events="cnn_bilstm"` only the source of the events changes. The base type, the gate and the seasonal periods come from the same networks as before, and a gate score at or above the threshold still means "stationary, no events".
+- `contextual=True` works with either source. A contextual anomaly is an event of type `contextual_anomaly` and, like any event, makes the series non-stationary; the gate does not cover it. This model runs its own seasonal analysis and takes a few seconds per series.
+- The CNN–BiLSTM models receive the series as given, before the seasonality step, and apply their own preprocessing, as their author specifies.
+- Their events have another shape. A point anomaly is one event per flagged time step. A shift is one change point: `start` is the first time step of the new regime and `end` is `start + 1`. An anomaly interval has `location` at its start. `score` is the score of the model there; for a shift it is a boundary score. Two shifts of one type are at least 10% of the series apart. `result.event_probabilities` then holds the scores of these models, and `result.contextual_probabilities` those of the contextual model.
+- The six models decide independently of each other, so the same time steps can be reported by more than one of them.
+
+The default source is the one this repository describes, and the tables under Results are for it. The results reported by the author of the CNN–BiLSTM models are in `tsdetect/betise_event_models/README.md`; they come from other test sets and other measures and cannot be compared with the tables here. The models can also be used on their own: `from tsdetect.betise_event_models import EventModels`.
+
 From the command line:
 
 ```bash
@@ -102,6 +120,8 @@ python scripts/predict.py series.csv                       # one value per line,
 python scripts/predict.py table.csv --column value         # a table with a header
 python scripts/predict.py series.csv --gate balanced
 python scripts/predict.py series.csv --stationarity-only   # the gate alone
+python scripts/predict.py series.csv --events cnn_bilstm   # the five event types from the CNN–BiLSTM models
+python scripts/predict.py series.csv --contextual          # also look for contextual anomalies
 python examples/quickstart.py                              # ten example series with their true labels
 ```
 
@@ -206,13 +226,15 @@ The folders overlap so that neither needs the other: 97,940 of the gate's traini
 tsdetect/            the package
   detector.py          pipeline and decision
   seasonality.py       seasonality extraction (BeTiSe, P. C. Yazıcı)
+  cnn_bilstm.py        the CNN–BiLSTM event models as a second source of events
+  betise_event_models/ those models: code, weights and README (P. C. Yazıcı), unchanged
   unet.py  gate.py     the two networks
   preprocess.py        standardization, padding levels
   training/            data reader, training loops, threshold selection
 weights/             5 + 3 networks (safetensors), config.json, model card
 scripts/             predict, reproduce, train_unet, train_gate, evaluate, push_to_hub
 examples/            ten example series and a quick-start script
-tests/               the released weights against reference outputs, the location measures
+tests/               the released weights and the CNN–BiLSTM models against reference outputs, the location measures
 ```
 
 `weights/` is laid out as a Hugging Face model repository. After `python scripts/push_to_hub.py <user>/<name>`, the weights load with `Detector.from_pretrained("<user>/<name>")`; `StationarityClassifier.from_pretrained("<user>/<name>")` downloads only the gate.
@@ -224,7 +246,7 @@ pip install -e ".[test]" && pytest
 ## Limitations
 
 - Trained on synthetic data from one generator, on series of 50 to 10,000 points. Series longer than 10,000 points run but were not tested.
-- Only the five event types above are detected. Contextual anomalies are not covered.
+- The segmentation network detects the five event types above. Contextual anomalies are found only with `contextual=True`, by a separate model; the test sets here hold no contextual anomalies, so that model has no row in the tables.
 - Short series are hard: exact match is 0.59 on series of 50 to 100 points and 0.81 to 0.90 on longer ones (seen combinations).
 - Events are sometimes reported where there are none: 14% of the event-free series of the seen test set received at least one event.
 - Shifts are located within a few points, not at the exact point.
@@ -236,6 +258,6 @@ pip install -e ".[test]" && pytest
 
 This repository accompanies the M.S. thesis *Classification of Time Series Data Based on Statistical Properties Using Machine Learning Models* by Kerem Recep Gür (Middle East Technical University, Department of Computer Engineering).
 
-The seasonality extraction is by Pınar Cemre Yazıcı and is part of the BeTiSe project; its license is in `third_party/betise/LICENSE`. The training data comes from the BeTiSe generator:
+The seasonality extraction is by Pınar Cemre Yazıcı and is part of the BeTiSe project; its license is in `third_party/betise/LICENSE`. The CNN–BiLSTM event models in `tsdetect/betise_event_models/` are also hers and are distributed here unchanged, with her README. The training data comes from the BeTiSe generator:
 
 > Gür, K., Yazıcı, P., Erkaya, P., Türkmen, Y., Baytak, B., Güzel, İ., Karagöz, P., Yozgatlıgil, C. (2026). BeTiSe: A Comprehensive Benchmark Dataset for Univariate Time Series Stationarity and Structural Analysis. *Computer Sciences & Mathematics Forum*, 16(1), 24. https://doi.org/10.3390/cmsf2026016024

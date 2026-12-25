@@ -1,0 +1,22 @@
+{
+  "format_version": 1,
+  "feature": "mean_shift",
+  "source_model": "mean_shift_multiscale_boundary",
+  "architecture": "two_head_boundary_cnn_bilstm",
+  "model_config": {
+    "input_channels": 4,
+    "cnn_channels": 64,
+    "kernel_size": 7,
+    "hidden_size": 64,
+    "dropout": 0.1
+  },
+  "source_checkpoint_sha256": "e9dece12fcb7d42e220612bc286cb8598ad77678cb5732cef0f7d63b2575cbad",
+  "best_validation_epoch": 38,
+  "validation_selection_objective": "mean_event_f1",
+  "best_validation_score": 0.821978021978022,
+  "threshold": 0.98,
+  "min_run": null,
+  "min_duration_pct": 10,
+  "weights_file": "model.safetensors",
+  "weights_sha256": "aed16730639e8a343bfd3df752ba67e7074cefacfd23dc60d41b8d8db9282987"
+}

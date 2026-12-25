@@ -1,0 +1,21 @@
+{
+  "format_version": 1,
+  "feature": "collective_anomaly",
+  "source_model": "collective_anomaly",
+  "architecture": "single_feature_cnn_bilstm",
+  "model_config": {
+    "cnn_channels": 64,
+    "kernel_size": 7,
+    "hidden_size": 64,
+    "dropout": 0.1
+  },
+  "source_checkpoint_sha256": "7a7e8b0ca5217b939cb169649fbd09ea92c7942bc40e8762201f9fdc601800ad",
+  "best_validation_epoch": 40,
+  "validation_selection_objective": "point_f1",
+  "best_validation_score": 0.9541836366094073,
+  "threshold": 0.5,
+  "min_run": null,
+  "min_duration_pct": null,
+  "weights_file": "model.safetensors",
+  "weights_sha256": "55bafc5c96e31eea0ceaca1a2c35debc028d0c8ff0e044be7b7194feeaf499f7"
+}

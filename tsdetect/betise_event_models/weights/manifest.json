@@ -1,0 +1,147 @@
+{
+  "format_version": 1,
+  "serialization": "safetensors",
+  "models": {
+    "point_anomaly": {
+      "format_version": 1,
+      "feature": "point_anomaly",
+      "source_model": "point_anomaly",
+      "architecture": "single_feature_cnn_bilstm",
+      "model_config": {
+        "cnn_channels": 64,
+        "kernel_size": 7,
+        "hidden_size": 64,
+        "dropout": 0.1
+      },
+      "source_checkpoint_sha256": "f215d445c5472466c888f57806f88caf093f943dca1b7fd2f1eb7281fec426dc",
+      "best_validation_epoch": 21,
+      "validation_selection_objective": "point_f1",
+      "best_validation_score": 0.9066432028156621,
+      "threshold": 0.5,
+      "min_run": null,
+      "min_duration_pct": null,
+      "weights_file": "model.safetensors",
+      "weights_sha256": "770b397647f1ca5fea3e77277b7e4f955bb6a93136980a380d7024f7f412fba3",
+      "smoke_test": "PASS"
+    },
+    "collective_anomaly": {
+      "format_version": 1,
+      "feature": "collective_anomaly",
+      "source_model": "collective_anomaly",
+      "architecture": "single_feature_cnn_bilstm",
+      "model_config": {
+        "cnn_channels": 64,
+        "kernel_size": 7,
+        "hidden_size": 64,
+        "dropout": 0.1
+      },
+      "source_checkpoint_sha256": "7a7e8b0ca5217b939cb169649fbd09ea92c7942bc40e8762201f9fdc601800ad",
+      "best_validation_epoch": 40,
+      "validation_selection_objective": "point_f1",
+      "best_validation_score": 0.9541836366094073,
+      "threshold": 0.5,
+      "min_run": null,
+      "min_duration_pct": null,
+      "weights_file": "model.safetensors",
+      "weights_sha256": "55bafc5c96e31eea0ceaca1a2c35debc028d0c8ff0e044be7b7194feeaf499f7",
+      "smoke_test": "PASS"
+    },
+    "contextual_anomaly": {
+      "format_version": 1,
+      "feature": "contextual_anomaly",
+      "source_model": "contextual_anomaly",
+      "architecture": "contextual_3class_cnn_bilstm",
+      "model_config": {},
+      "source_checkpoint_sha256": "4411e9c83a5d07e9b90e07910b0a02dd4464704da6a83e450010428e4d1513a4",
+      "best_validation_epoch": 16,
+      "validation_selection_objective": "point_f1",
+      "best_validation_score": 0.7298850574712644,
+      "threshold": null,
+      "min_run": 10,
+      "min_duration_pct": null,
+      "weights_file": "model.safetensors",
+      "weights_sha256": "e08fce83074632bdd8008a471be8052cf31cee20cbb55d981452fe4539859903",
+      "smoke_test": "PASS"
+    },
+    "mean_shift": {
+      "format_version": 1,
+      "feature": "mean_shift",
+      "source_model": "mean_shift_multiscale_boundary",
+      "architecture": "two_head_boundary_cnn_bilstm",
+      "model_config": {
+        "input_channels": 4,
+        "cnn_channels": 64,
+        "kernel_size": 7,
+        "hidden_size": 64,
+        "dropout": 0.1
+      },
+      "source_checkpoint_sha256": "e9dece12fcb7d42e220612bc286cb8598ad77678cb5732cef0f7d63b2575cbad",
+      "best_validation_epoch": 38,
+      "validation_selection_objective": "mean_event_f1",
+      "best_validation_score": 0.821978021978022,
+      "threshold": 0.98,
+      "min_run": null,
+      "min_duration_pct": 10,
+      "weights_file": "model.safetensors",
+      "weights_sha256": "aed16730639e8a343bfd3df752ba67e7074cefacfd23dc60d41b8d8db9282987",
+      "smoke_test": "PASS"
+    },
+    "variance_shift": {
+      "format_version": 1,
+      "feature": "variance_shift",
+      "source_model": "variance_shift_boundary",
+      "architecture": "two_head_boundary_cnn_bilstm",
+      "model_config": {
+        "input_channels": 1,
+        "cnn_channels": 64,
+        "kernel_size": 7,
+        "hidden_size": 64,
+        "dropout": 0.1
+      },
+      "source_checkpoint_sha256": "61ba6c4e682fb1a64c3539d6bd60a83b1e450b269f35b7737aa1ad2b8f4f0515",
+      "best_validation_epoch": 36,
+      "validation_selection_objective": "mean_event_f1",
+      "best_validation_score": 0.5984695271932221,
+      "threshold": 0.9,
+      "min_run": null,
+      "min_duration_pct": 10,
+      "weights_file": "model.safetensors",
+      "weights_sha256": "ba4c0f8c1cd0c0e8c0768a74b1f815492c1126cee1e7a1ac9e082c9ae15d1eba",
+      "smoke_test": "PASS"
+    },
+    "trend_shift": {
+      "format_version": 1,
+      "feature": "trend_shift",
+      "source_model": "trend_shift_boundary",
+      "architecture": "two_head_boundary_cnn_bilstm",
+      "model_config": {
+        "input_channels": 1,
+        "cnn_channels": 64,
+        "kernel_size": 7,
+        "hidden_size": 64,
+        "dropout": 0.1
+      },
+      "source_checkpoint_sha256": "29a87be4c075e58222040286edbb70aa5ac3cad1a51823f8e0f5a7828431605d",
+      "best_validation_epoch": 40,
+      "validation_selection_objective": "mean_event_f1",
+      "best_validation_score": 0.3672105672105672,
+      "threshold": 0.8,
+      "min_run": null,
+      "min_duration_pct": 10,
+      "weights_file": "model.safetensors",
+      "weights_sha256": "fd5b68cc928b665d394570a74606636cd697593d3d2e4bfb8a896ad38b0b33cb",
+      "smoke_test": "PASS"
+    }
+  },
+  "smoke_tests_per_model": 4,
+  "smoke_test_device": "cpu",
+  "dependencies": {
+    "torch": "2.6.0+cu118",
+    "numpy": "2.4.3",
+    "scipy": "1.16.3",
+    "pandas": "2.3.3",
+    "statsmodels": "0.14.5",
+    "safetensors": "0.7.0"
+  },
+  "python": "3.12.12"
+}

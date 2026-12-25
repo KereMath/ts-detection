@@ -1,0 +1,22 @@
+{
+  "format_version": 1,
+  "feature": "trend_shift",
+  "source_model": "trend_shift_boundary",
+  "architecture": "two_head_boundary_cnn_bilstm",
+  "model_config": {
+    "input_channels": 1,
+    "cnn_channels": 64,
+    "kernel_size": 7,
+    "hidden_size": 64,
+    "dropout": 0.1
+  },
+  "source_checkpoint_sha256": "29a87be4c075e58222040286edbb70aa5ac3cad1a51823f8e0f5a7828431605d",
+  "best_validation_epoch": 40,
+  "validation_selection_objective": "mean_event_f1",
+  "best_validation_score": 0.3672105672105672,
+  "threshold": 0.8,
+  "min_run": null,
+  "min_duration_pct": 10,
+  "weights_file": "model.safetensors",
+  "weights_sha256": "fd5b68cc928b665d394570a74606636cd697593d3d2e4bfb8a896ad38b0b33cb"
+}

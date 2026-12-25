@@ -1,0 +1,16 @@
+{
+  "format_version": 1,
+  "feature": "contextual_anomaly",
+  "source_model": "contextual_anomaly",
+  "architecture": "contextual_3class_cnn_bilstm",
+  "model_config": {},
+  "source_checkpoint_sha256": "4411e9c83a5d07e9b90e07910b0a02dd4464704da6a83e450010428e4d1513a4",
+  "best_validation_epoch": 16,
+  "validation_selection_objective": "point_f1",
+  "best_validation_score": 0.7298850574712644,
+  "threshold": null,
+  "min_run": 10,
+  "min_duration_pct": null,
+  "weights_file": "model.safetensors",
+  "weights_sha256": "e08fce83074632bdd8008a471be8052cf31cee20cbb55d981452fe4539859903"
+}

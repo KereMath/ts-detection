@@ -9,7 +9,7 @@ import torch
 from safetensors.torch import load_file
 
 from .gate import StationarityGate
-from .labels import BASE_TYPES, EVENT_TYPES, SHIFT_TYPES
+from .labels import BASE_TYPES, CONTEXTUAL, EVENT_SOURCES, EVENT_TYPES, SHIFT_TYPES
 from .preprocess import pack, pad_length, remove_seasonality, znorm
 from .unet import SegmentationUNet
 
@@ -18,7 +18,8 @@ DEFAULT_WEIGHTS = Path(__file__).resolve().parent.parent / "weights"
 
 @dataclass
 class Event:
-    """One detected event: the consecutive time steps where the probability of a type reaches its threshold."""
+    """One detected event. From the segmentation network: the consecutive time steps where the probability of a type
+    reaches its threshold. From the CNN-BiLSTM models: see `cnn_bilstm.events`."""
     type: str
     start: int       # first time step of the region
     end: int         # one past the last time step of the region
@@ -34,8 +35,10 @@ class Result:
     seasonal_periods: list       # periods found and removed by the seasonality step
     gate_score: float            # score of the stationarity gate, between 0 and 1 (nan without a gate)
     base_probabilities: dict     # base type -> probability
-    event_probabilities: np.ndarray   # (5, n): rows in the order of EVENT_TYPES
-    series: np.ndarray           # the series the networks received (after seasonal extraction)
+    event_probabilities: np.ndarray   # (5, n): rows in the order of EVENT_TYPES; from the source of the events
+    series: np.ndarray           # the series the segmentation network and the gate received (after seasonal extraction)
+    event_source: str = "unet"   # one of EVENT_SOURCES
+    contextual_probabilities: np.ndarray = None   # (n,): scores of the contextual-anomaly model, when it was asked for
 
     @property
     def event_types(self):
@@ -45,7 +48,8 @@ class Result:
         return {"stationary": self.stationary, "base": self.base, "event_types": self.event_types,
                 "events": [dataclasses.asdict(e) for e in self.events], "seasonal_periods": self.seasonal_periods,
                 "gate_score": round(self.gate_score, 4),
-                "base_probabilities": {k: round(v, 4) for k, v in self.base_probabilities.items()}}
+                "base_probabilities": {k: round(v, 4) for k, v in self.base_probabilities.items()},
+                "event_source": self.event_source}
 
 
 def regions(probabilities, thresholds):
@@ -144,10 +148,19 @@ class Detector:
             self.unets.append(model.to(self.device).eval())
         self.gates = load_gates(directory, self.config, self.device)
         self.thresholds = [float(self.config["event_thresholds"][name]) for name in EVENT_TYPES]
+        self._event_models = {}
 
     @classmethod
     def from_pretrained(cls, source, device=None):
         return cls(source, device)
+
+    def event_models(self, names, x):
+        """Outputs of the CNN-BiLSTM models of the given event types for one series; the models are loaded on first use."""
+        from . import cnn_bilstm
+        missing = [name for name in names if name not in self._event_models]
+        if missing:
+            self._event_models.update(cnn_bilstm.load(missing, self.device))
+        return {name: self._event_models[name].predict(x) for name in names}
 
     @torch.no_grad()
     def probabilities(self, x):
@@ -168,7 +181,7 @@ class Detector:
     def deseasonalize(self, x, candidate_periods=None):
         return remove_seasonality(x, candidate_periods)
 
-    def predict(self, series, deseasonalize=True, candidate_periods=None, gate_threshold="default"):
+    def predict(self, series, deseasonalize=True, candidate_periods=None, gate_threshold="default", events="unet", contextual=False):
         """Describe one series.
 
         series            one-dimensional array of finite values
@@ -176,21 +189,40 @@ class Detector:
         candidate_periods periods the seasonality step may choose from (default 7, 12, 24, 52)
         gate_threshold    "default" (0.95: general use), "balanced" (0.48: when only the stationarity answer matters),
                           a number, or None to switch the gate off
+        events            where the five event types come from: "unet" (the segmentation network) or "cnn_bilstm"
+                          (the independent CNN-BiLSTM models); the base type, the gate and the seasonal periods do not change
+        contextual        also look for contextual anomalies, with the CNN-BiLSTM model of that type
+
+        The CNN-BiLSTM models receive the series as given, before the seasonality step.
         """
-        x = check_series(series)
+        raw = check_series(series)
+        if events not in EVENT_SOURCES:
+            raise ValueError(f"unknown event source {events!r}; use one of {list(EVENT_SOURCES)}")
         gate_threshold = gate_threshold_value(self.config, gate_threshold)
-        periods = []
+        x, periods = raw, []
         if deseasonalize:
-            x, periods = self.deseasonalize(x, candidate_periods)
-        events, base, score = self.probabilities(x)
+            x, periods = self.deseasonalize(raw, candidate_periods)
+        probabilities, base, score = self.probabilities(x)
+        if events == "unet":
+            found = regions(probabilities, self.thresholds)
+        else:
+            from . import cnn_bilstm
+            outputs = self.event_models(EVENT_TYPES, raw)
+            probabilities, found = cnn_bilstm.scores(outputs), cnn_bilstm.events(outputs)
+        base_type = BASE_TYPES[int(base.argmax())]
         if gate_threshold is not None and score >= gate_threshold:
             base_type, found = "stationary", []
-        else:
-            base_type, found = BASE_TYPES[int(base.argmax())], regions(events, self.thresholds)
+        contextual_probabilities = None
+        if contextual:
+            from . import cnn_bilstm
+            outputs = self.event_models((CONTEXTUAL,), raw)
+            contextual_probabilities = cnn_bilstm.scores(outputs, (CONTEXTUAL,))[0]
+            found = sorted(found + cnn_bilstm.events(outputs), key=lambda e: (e.start, e.type))
         return Result(stationary=base_type == "stationary" and not found and not periods, base=base_type, events=found,
                       seasonal_periods=periods, gate_score=score,
                       base_probabilities={name: float(p) for name, p in zip(BASE_TYPES, base)},
-                      event_probabilities=events, series=x)
+                      event_probabilities=probabilities, series=x, event_source=events,
+                      contextual_probabilities=contextual_probabilities)
 
 
 class StationarityClassifier:

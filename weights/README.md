@@ -103,7 +103,7 @@ Seasonal series (not seen in training), exact match without → with the seasona
 ## Limitations
 
 - Trained on synthetic data from one generator, on series of 50 to 10,000 points. Series longer than 10,000 points run but were not tested.
-- Only the five event types above are detected. Contextual anomalies are not covered.
+- These networks detect only the five event types above. For contextual anomalies the code repository carries a separate, optional model.
 - Short series are hard: exact match is 0.59 on series of 50 to 100 points.
 - 14% of the event-free series of the seen test set received at least one event.
 - Shifts are located within a few points, not at the exact point.

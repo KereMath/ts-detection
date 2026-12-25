@@ -4,6 +4,8 @@
     python scripts/predict.py table.csv --column value          # a table with a header: name of the column to read
     python scripts/predict.py series.csv --gate balanced        # threshold of the stationarity gate
     python scripts/predict.py series.csv --stationarity-only    # only the stationarity answer, from the gate alone
+    python scripts/predict.py series.csv --events cnn_bilstm    # the five event types from the CNN-BiLSTM models
+    python scripts/predict.py series.csv --contextual           # also look for contextual anomalies
 """
 import argparse
 import json
@@ -11,6 +13,7 @@ import json
 import numpy as np
 
 from tsdetect import Detector, StationarityClassifier
+from tsdetect.labels import EVENT_SOURCES
 
 
 def read_series(path, column=None):
@@ -50,16 +53,21 @@ def main():
     p.add_argument("--periods", type=int, nargs="*", help="candidate seasonal periods (default 7 12 24 52)")
     p.add_argument("--gate", type=gate_value, default=None, help="default (0.95), balanced (0.48), a number, or off")
     p.add_argument("--stationarity-only", action="store_true", help="load only the gate and answer only the stationarity question")
+    p.add_argument("--events", default="unet", choices=EVENT_SOURCES, help="where the five event types come from (default: unet)")
+    p.add_argument("--contextual", action="store_true", help="also look for contextual anomalies (CNN-BiLSTM model)")
     a = p.parse_args()
     x = read_series(a.file, a.column)
     if a.stationarity_only:
         if a.gate == "off":
             p.error("--stationarity-only needs the gate")
+        if a.events != "unet" or a.contextual:
+            p.error("--stationarity-only reports no events")
         result = StationarityClassifier(a.weights).predict(x, deseasonalize=not a.no_deseasonalize, candidate_periods=a.periods,
                                                            threshold="balanced" if a.gate is None else a.gate)
     else:
         result = Detector(a.weights).predict(x, deseasonalize=not a.no_deseasonalize, candidate_periods=a.periods,
-                                             gate_threshold={None: "default", "off": None}.get(a.gate, a.gate))
+                                             gate_threshold={None: "default", "off": None}.get(a.gate, a.gate),
+                                             events=a.events, contextual=a.contextual)
     print(json.dumps(result.to_dict(), indent=2))
 
 
