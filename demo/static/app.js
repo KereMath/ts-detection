@@ -42,6 +42,10 @@ function number(value, digits) {
 }
 function plural(count, word) { return count + " " + (count === 1 ? word : word.endsWith("y") ? word.slice(0, -1) + "ies" : word + "s"); }
 function listed(parts) { return parts.length < 2 ? parts.join("") : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1]; }
+function cycles(periods, sentence) {
+  const text = periods.length === 1 ? "a seasonal cycle of " + periods[0] + " steps" : "seasonal cycles of " + listed(periods.map(String)) + " steps";
+  return sentence ? text.charAt(0).toUpperCase() + text.slice(1) + (periods.length === 1 ? " was" : " were") : text;
+}
 function choice(name) { return document.querySelector('input[name="' + name + '"]:checked').value; }
 function choose(name, value) {
   const node = [...document.querySelectorAll('input[name="' + name + '"]')].find((input) => input.value === value);
@@ -298,21 +302,28 @@ function render() {
   $("verdict").hidden = false;
   $("result").hidden = false;
 
-  $("decision").textContent = r.stationary ? "Stationary" : "Not stationary";
+  const counts = {};
+  for (const event of r.events) counts[event.type] = (counts[event.type] || 0) + 1;
+
+  /* The name of the series. On a stationary base a series is named by what it carries: "stationary" alone
+     means a stationary base with no event and no seasonal cycle. */
+  const name = r.name || (r.stationary ? "Stationary" : "Not stationary");
+  const title = $("decision");
+  title.textContent = name;
+  title.classList.toggle("long", name.length > 26);
+  title.classList.toggle("longer", name.length > 52);
+  $("decision-badge").hidden = r.stationary;
   let reason;
   if (r.gate_fired && r.stationary) reason = "The stationarity gate scored " + number(r.gate_score, 2) + ", at or above its threshold of " + number(r.gate_threshold, 2) + ".";
   else if (r.stationary) reason = "Stationary base type, no event and no seasonal cycle.";
   else {
-    const because = [];
-    if (r.base !== "stationary") because.push("the base type is " + NAMES[r.base].toLowerCase());
-    if (r.events.length) because.push(plural(r.events.length, "event") + (r.events.length === 1 ? " was" : " were") + " found");
-    if (r.seasonal_periods.length) because.push("a seasonal cycle was found");
-    reason = "Because " + listed(because) + ".";
+    const carried = ORDER.filter((key) => counts[key]).map((key) => plural(counts[key], NAMES[key].toLowerCase()));
+    if (r.seasonal_periods.length) carried.unshift(cycles(r.seasonal_periods));
+    if (r.base === "stationary") reason = "The base type is stationary, but the series carries " + listed(carried) + ". Such a series is named by what it carries, not by its base.";
+    else reason = "The base type is " + NAMES[r.base].toLowerCase() + (carried.length ? ", and the series carries " + listed(carried) : "") + ".";
   }
   $("decision-note").textContent = reason;
 
-  const counts = {};
-  for (const event of r.events) counts[event.type] = (counts[event.type] || 0) + 1;
   const found = $("found");
   found.textContent = "";
   for (const name of ORDER.filter((key) => counts[key])) {
@@ -321,7 +332,11 @@ function render() {
     html("span", null, NAMES[name], tag);
     html("b", null, String(counts[name]), tag);
   }
-  for (const period of r.seasonal_periods) html("span", "tag", "Cycle of " + period + " steps", found);
+  if (!r.events.length) html("span", "none", r.gate_fired ? "None reported: the gate answered" : "None found", found);
+  const cycle = $("cycle");
+  cycle.textContent = r.seasonal_periods.length ? listed(r.seasonal_periods.map((period) => "every " + period + " steps")).replace("e", "E")
+    : state.asked.deseasonalize ? "None found" : "Not looked for: the seasonality step is off";
+  cycle.classList.toggle("none", !r.seasonal_periods.length);
 
   $("base").textContent = NAMES[r.base] || r.base;
   const bars = $("base-bars");
@@ -357,7 +372,10 @@ function render() {
   else step("step-events", "No event found · " + from);
 
   $("adjusted-field").hidden = !r.adjusted;
-  $("chart-sub").textContent = whole.format(r.length) + " points. Shaded spans are the detected events; the rows below show the score of each event type from " + (SOURCES[r.event_source] || SOURCES.unet) + ".";
+  $("chart-sub").textContent = whole.format(r.length) + " points. Shaded spans are the detected events."
+    + (r.seasonal_periods.length ? " " + cycles(r.seasonal_periods, true) + " found and taken out before the networks read the series." : "");
+  $("chart-note").textContent = "Each panel is one event type: its score at every time step, from 0 to 1, from " + (SOURCES[r.event_source] || SOURCES.unet)
+    + ". The dashed line is the threshold a score must reach to count as an event. Move the pointer over the chart, or focus it and use the arrow keys, to read the value and the scores at a time step.";
   $("chart").setAttribute("aria-label", "Line chart of the series with " + plural(r.events.length, "detected event") + ". The events are listed in the table below.");
 
   const body = $("events-table").querySelector("tbody");
@@ -431,11 +449,13 @@ function draw() {
   const n = series.length;
   const lanes = ORDER.filter((name) => r.probabilities[name]);
   const width = Math.max(320, Math.floor(box.clientWidth));
-  const margin = { left: 54, right: 12, top: 24, bottom: 26 };
-  const mainHeight = 230, laneHeight = 46, laneGap = 10, gap = 18;
+  const margin = { left: 54, right: 12, top: 24, bottom: 36 };
+  /* an event type has a panel of its own: a heading line, then the plot of its score */
+  const mainHeight = 230, laneHead = 24, laneHeight = 84, laneGap = 26, gap = 44;
   const plotWidth = width - margin.left - margin.right;
-  const lanesTop = margin.top + mainHeight + gap;
-  const bottom = lanesTop + lanes.length * (laneHeight + laneGap) - laneGap;
+  const mainBottom = margin.top + mainHeight;
+  const lanesTop = mainBottom + gap;
+  const bottom = lanes.length ? lanesTop + lanes.length * (laneHead + laneHeight + laneGap) - laneGap : mainBottom;
   const height = bottom + margin.bottom;
   const x = (i) => margin.left + (n > 1 ? (i * plotWidth) / (n - 1) : plotWidth / 2);
   const half = n > 1 ? plotWidth / (n - 1) / 2 : 0;
@@ -455,12 +475,14 @@ function draw() {
     svg("text", { class: "tick", x: margin.left - 8, y: y(value) + 4, "text-anchor": "end" }, root).textContent = tickLabel(value, yTicks.step);
   }
   const xTicks = ticks(0, n - 1, Math.max(3, Math.floor(plotWidth / 110)));
-  for (const value of xTicks.values) {
-    if (value !== Math.round(value)) continue;
-    svg("line", { class: "axis", x1: x(value), x2: x(value), y1: bottom, y2: bottom + 4 }, root);
-    svg("text", { class: "tick", x: x(value), y: bottom + 17, "text-anchor": "middle" }, root).textContent = whole.format(value);
+  for (const edge of lanes.length ? [mainBottom, bottom] : [mainBottom]) {      /* under the series and under the last panel */
+    for (const value of xTicks.values) {
+      if (value !== Math.round(value)) continue;
+      svg("line", { class: "axis", x1: x(value), x2: x(value), y1: edge, y2: edge + 4 }, root);
+      svg("text", { class: "tick", x: x(value), y: edge + 17, "text-anchor": "middle" }, root).textContent = whole.format(value);
+    }
   }
-  svg("text", { class: "tick", x: width - margin.right, y: height - 1, "text-anchor": "end" }, root).textContent = "time step";
+  svg("text", { class: "tick", x: width - margin.right, y: height - 3, "text-anchor": "end" }, root).textContent = "time step";
 
   /* detected events: a span over the series, a solid marker at its top, a dot on a point anomaly */
   const spans = r.events.map((event) => {
@@ -494,24 +516,33 @@ function draw() {
     svg("circle", { class: "dot c-point_anomaly", cx: x(at), cy: y(series[at]), r: 4 }, root);
   }
 
-  /* one row per event type: its score at every time step and the threshold of the decision */
+  /* one panel per event type: its score at every time step, the threshold of the decision, and the events found */
+  const marks = [];
   lanes.forEach((name, k) => {
-    const top = lanesTop + k * (laneHeight + laneGap), base = top + laneHeight;
-    const p = r.probabilities[name], scale = (value) => base - value * (laneHeight - 14);
-    const group = svg("g", { class: "c-" + name }, root);
-    svg("line", { class: "axis", x1: margin.left, x2: width - margin.right, y1: base, y2: base }, group);
+    const top = lanesTop + k * (laneHead + laneHeight + laneGap), plotTop = top + laneHead, base = plotTop + laneHeight;
+    const p = r.probabilities[name], scale = (value) => base - value * (laneHeight - 12);
+    const group = svg("g", { class: "lane c-" + name }, root);
+    svg("rect", { class: "swatch", x: margin.left, y: top + 3, width: 11, height: 11, rx: 3 }, group);
+    svg("text", { class: "lane-name", x: margin.left + 17, y: top + 13 }, group).textContent = NAMES[name] || name;
+    svg("rect", { class: "lane-bg", x: margin.left, y: plotTop, width: plotWidth, height: laneHeight, rx: 6 }, group);
+    for (const span of spans) {
+      if (span.event.type === name) svg("rect", { class: "band", x: span.left, y: plotTop, width: span.right - span.left, height: laneHeight }, group);
+    }
+    for (const value of [0.5, 1]) svg("line", { class: "lane-grid", x1: margin.left, x2: width - margin.right, y1: scale(value), y2: scale(value) }, group);
+    for (const value of [0, 0.5, 1]) svg("text", { class: "tick", x: margin.left - 8, y: scale(value) + 4, "text-anchor": "end" }, group).textContent = String(value);
     const points = thin(p, plotWidth).map(([i, value]) => x(i).toFixed(1) + "," + scale(value).toFixed(1));
     svg("path", { class: "wash", d: "M" + x(0).toFixed(1) + "," + base + "L" + points.join("L") + "L" + x(n - 1).toFixed(1) + "," + base + "Z" }, group);
-    svg("path", { class: "trace", d: "M" + points.join("L") }, group);
-    svg("rect", { class: "swatch", x: margin.left, y: top + 1, width: 8, height: 8, rx: 2 }, group);
-    svg("text", { class: "name", x: margin.left + 13, y: top + 9 }, group).textContent = NAMES[name] || name;
-    svg("text", { class: "tick", x: margin.left - 8, y: base + 3, "text-anchor": "end" }, group).textContent = "0";
-    svg("text", { class: "tick", x: margin.left - 8, y: scale(1) + 4, "text-anchor": "end" }, group).textContent = "1";
+    svg("line", { class: "axis", x1: margin.left, x2: width - margin.right, y1: base, y2: base }, group);
     const threshold = r.thresholds[name];
     if (threshold !== null && threshold !== undefined) {
       svg("line", { class: "threshold", x1: margin.left, x2: width - margin.right, y1: scale(threshold), y2: scale(threshold) }, group);
-      svg("text", { class: "tick", x: width - margin.right, y: top + 9, "text-anchor": "end" }, group).textContent = "threshold " + number(threshold, 2);
+      svg("line", { class: "threshold", x1: width - margin.right - 102, x2: width - margin.right - 82, y1: top + 9, y2: top + 9 }, group);
+      svg("text", { class: "lane-note", x: width - margin.right, y: top + 13, "text-anchor": "end" }, group).textContent = "threshold " + threshold.toFixed(2);
+    } else {
+      svg("text", { class: "lane-note", x: width - margin.right, y: top + 13, "text-anchor": "end" }, group).textContent = "no fixed threshold";
     }
+    svg("path", { class: "trace", d: "M" + points.join("L") }, group);
+    marks.push({ p, scale, dot: svg("circle", { class: "lane-dot", r: 4, visibility: "hidden" }, group) });
   });
 
   /* hover layer */
@@ -520,7 +551,7 @@ function draw() {
   const hit = svg("rect", { class: "hit", x: margin.left - half, y: margin.top, width: plotWidth + 2 * half, height: bottom - margin.top }, root);
   const tip = html("div", "tooltip", null, box);
   tip.hidden = true;
-  view = { n, x, y, series, lanes, width, margin, plotWidth, cross, cursor, tip, root };
+  view = { n, x, y, series, lanes, marks, width, margin, plotWidth, cross, cursor, tip, root };
   hit.addEventListener("pointermove", (event) => {
     const frame = root.getBoundingClientRect();
     const position = ((event.clientX - frame.left) / frame.width) * width;
@@ -533,17 +564,21 @@ function draw() {
 /* Show the crosshair and the readout at time step i; null hides them. */
 function point(i) {
   if (!view) return;
-  const { n, x, y, series, lanes, width, cross, cursor, tip, root } = view;
+  const { n, x, y, series, lanes, marks, width, cross, cursor, tip, root } = view;
   const r = state.result;
   if (i === null || !Number.isFinite(i)) {
     state.hover = null;
     cross.setAttribute("visibility", "hidden"); cursor.setAttribute("visibility", "hidden"); tip.hidden = true;
+    for (const mark of marks) mark.dot.setAttribute("visibility", "hidden");
     return;
   }
   i = Math.max(0, Math.min(n - 1, i));
   state.hover = i;
   cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
   cursor.setAttribute("cx", x(i)); cursor.setAttribute("cy", y(series[i])); cursor.setAttribute("visibility", "visible");
+  for (const mark of marks) {
+    mark.dot.setAttribute("cx", x(i)); mark.dot.setAttribute("cy", mark.scale(mark.p[i])); mark.dot.setAttribute("visibility", "visible");
+  }
 
   tip.textContent = "";
   html("div", "tip-head", "Time step " + whole.format(i), tip);

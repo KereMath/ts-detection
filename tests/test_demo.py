@@ -66,6 +66,25 @@ def test_answer_is_the_detector(client, j):
         assert body["adjusted"] is None
 
 
+def test_series_name(client):
+    """On a stationary base a series is named by what it carries; "stationary" alone means that nothing was found."""
+    from types import SimpleNamespace as result
+
+    def name(base, events=(), periods=()):
+        return demo.series_name(result(base=base, events=[result(type=kind) for kind in events], seasonal_periods=list(periods)))
+
+    assert name("stationary") == "Stationary"
+    assert name("stationary", ["mean_shift"]) == "Mean shift"
+    assert name("stationary", ["point_anomaly", "mean_shift", "point_anomaly"]) == "Mean shift + point anomaly"
+    assert name("stationary", periods=[12]) == "Seasonal cycle"
+    assert name("stationary", ["point_anomaly"], [7, 52]) == "Seasonal cycle + point anomaly"
+    assert name("stochastic_trend") == "Stochastic trend"
+    assert name("deterministic_trend", ["trend_shift", CONTEXTUAL], [7]) == "Deterministic trend + seasonal cycle + trend shift + contextual anomaly"
+    # series 1 is a random walk with one mean shift, series 8 a stationary base with outliers
+    names = [client.post("/api/predict", json={"values": DATA[f"series_{j}"].tolist()}).json()["name"] for j in (1, 8)]
+    assert names == ["Stochastic trend + mean shift", "Point anomaly"]
+
+
 def test_choices(client):
     x = DATA["series_4"]
     body = client.post("/api/predict", json={"values": x.tolist(), "events": "cnn_bilstm", "contextual": True, "gate": "off",

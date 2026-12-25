@@ -11,7 +11,7 @@ A detector that describes a univariate time series: its **base type**, the **eve
 
 **Try it in the browser:** https://www.ts-detect.com
 
-Classical unit-root and stationarity tests give one answer for the whole series. This system gives the reason and the place: a series can be a random walk with a mean shift at point 385, or stationary with three outliers.
+Classical unit-root and stationarity tests give one answer for the whole series. This system gives the reason and the place: a series can be a random walk with a mean shift at point 385, or a stationary base with three outliers.
 
 ## Two sets of models
 

@@ -182,9 +182,21 @@ def rounded(array, digits):
     return np.round(np.asarray(array, dtype=np.float64), digits).tolist()
 
 
+def series_name(result):
+    """The name of the series: its base type and what it carries. A series that carries something on a
+    stationary base is named by what it carries alone; "stationary" is kept for a stationary base with
+    no event and no seasonal cycle."""
+    found = {event.type for event in result.events}
+    carried = ["seasonal cycle"] if result.seasonal_periods else []
+    carried += [name.replace("_", " ") for name in (*EVENT_TYPES, CONTEXTUAL) if name in found]
+    parts = carried if result.base == "stationary" else [result.base.replace("_", " "), *carried]
+    return " + ".join(parts or ["stationary"]).capitalize()
+
+
 def describe(detector, result, values, query, seconds):
     """The result as JSON: the summary of `Result.to_dict` and what the page draws."""
     out = result.to_dict()
+    out["name"] = series_name(result)
     score = result.gate_score
     gate = None if query.gate == "off" else float(detector.config["gate_thresholds"][query.gate])
     out["gate_score"] = None if score != score else round(score, 4)
@@ -221,6 +233,8 @@ async def guard(request, call_next):
     else:
         response = await call_next(request)
     response.headers.update(HEADERS)
+    if "/static/" in request.url.path:           # the page and its files are checked again on every visit, so they stay in step
+        response.headers["Cache-Control"] = "no-cache"
     return response
 
 

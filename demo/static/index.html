@@ -108,7 +108,7 @@
             <label><input type="radio" name="gate" value="balanced"><span>Balanced <small>0.48</small></span></label>
             <label><input type="radio" name="gate" value="off"><span>Off</span></label>
           </div>
-          <p class="hint">A separate classifier that scores one question: stationary with no events? At or above the threshold the answer is “stationary, no events”, whichever networks look for the events. Default suits general use, Balanced when only the stationarity answer matters.</p>
+          <p class="hint">A separate classifier that scores one question: is the series stationary and event-free? At or above the threshold the answer is “stationary, no events”, whichever networks look for the events. Default suits general use, Balanced when only the stationarity answer matters.</p>
         </fieldset>
 
         <div class="option">
@@ -130,10 +130,13 @@
 
     <section class="card verdict" id="verdict" hidden aria-label="Decision">
       <div class="verdict-main">
-        <p class="eyebrow">Decision</p>
+        <p class="eyebrow">Result</p>
         <p class="verdict-text" id="decision"></p>
-        <p class="verdict-note" id="decision-note"></p>
-        <div class="found" id="found"></div>
+        <p class="verdict-note"><span class="badge" id="decision-badge" hidden>Not stationary</span><span id="decision-note"></span></p>
+        <dl class="facts">
+          <div><dt>Seasonal cycle</dt><dd id="cycle"></dd></div>
+          <div><dt>Events</dt><dd class="found" id="found"></dd></div>
+        </dl>
       </div>
       <div class="verdict-side">
         <p class="eyebrow">Base type</p>
@@ -155,7 +158,7 @@
         <li class="step" id="step-gate">
           <span class="step-no" aria-hidden="true">2</span>
           <p class="step-name">Stationarity gate</p>
-          <p class="step-what">Asks one question: stationary with no events? If so, the answer is given here.</p>
+          <p class="step-what">Asks one question: is the series stationary and event-free? If so, the answer is given here.</p>
           <p class="step-out" hidden></p>
         </li>
         <li class="step" id="step-base">
@@ -183,7 +186,7 @@
           <label class="switch small" id="adjusted-field" hidden><input type="checkbox" id="adjusted"><span class="track" aria-hidden="true"></span><span>Show the series after the seasonality step</span></label>
         </div>
         <div id="chart" class="chart" tabindex="0" role="img"></div>
-        <p class="hint">Move the pointer over the chart, or focus it and use the arrow keys, to read the value and the scores at a time step.</p>
+        <p class="hint" id="chart-note"></p>
       </section>
 
       <section class="card" aria-labelledby="table-title">
