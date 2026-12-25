@@ -63,7 +63,7 @@ The series is stationary when the base type is `stationary`, no event is found a
 pip install tsdetect
 ```
 
-The weights (about 320 MB) are downloaded from the [Hugging Face Hub](https://huggingface.co/keremath/ts-detection) on first use and cached. To work with the code, the scripts and the tests, clone the repository instead; it holds the same weights in `weights/`:
+The package is on [PyPI](https://pypi.org/project/tsdetect/). The weights (about 320 MB) are downloaded from the [Hugging Face Hub](https://huggingface.co/keremath/ts-detection) on first use and cached. To work with the code, the scripts and the tests, clone the repository instead; it holds the same weights in `weights/`:
 
 ```bash
 git clone https://github.com/KereMath/ts-detection.git

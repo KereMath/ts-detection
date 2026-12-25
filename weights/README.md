@@ -20,6 +20,8 @@ Describes a univariate time series: its base type, the events in it, where each 
 
 Code, training scripts and tests: https://github.com/KereMath/ts-detection
 
+Python package: https://pypi.org/project/tsdetect/
+
 ## Two sets of models
 
 This repository holds two sets of trained models. The first is the complete system. The second can take over its event part, or add contextual anomalies to it.
