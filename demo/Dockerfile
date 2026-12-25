@@ -18,7 +18,7 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.5"
 COPY pyproject.toml README.md MANIFEST.in ./
 COPY third_party ./third_party
 COPY tsdetect ./tsdetect
-RUN pip install -e . fastapi uvicorn
+RUN pip install -e . fastapi uvicorn openpyxl defusedxml xlrd pyarrow
 
 COPY weights ./weights
 COPY examples ./examples

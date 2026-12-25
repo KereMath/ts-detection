@@ -1,5 +1,6 @@
-"""The demo page: its answers against the detector, and its limits."""
+"""The demo page: its answers against the detector, the files it reads, and its limits."""
 import importlib.util
+import io
 from pathlib import Path
 
 import numpy as np
@@ -38,9 +39,11 @@ def test_page(client):
     assert page.status_code == 200 and "ts-detection" in page.text
     assert "default-src 'self'" in page.headers["content-security-policy"]
     assert "style=" not in page.text and "<script>" not in page.text          # nothing inline: the policy would block it
-    assert all(client.get("/static/" + name).status_code == 200 for name in ("app.js", "style.css"))
+    assert all(client.get("/static/" + name).status_code == 200 for name in ("app.js", "style.css", "favicon.svg"))
     info = client.get("/api/info").json()
     assert info["min_points"] == 50 and [item["length"] for item in info["examples"]] == [len(DATA[f"series_{j}"]) for j in range(10)]
+    assert info["formats"] == ["csv", "txt", "tsv", "xlsx", "xls", "parquet", "npz", "npy"]
+    assert all(len(item["preview"]) <= 96 and 0 <= min(item["preview"]) and max(item["preview"]) <= 1 for item in info["examples"])
     example = client.get("/api/examples/3").json()
     assert np.allclose(example["values"], DATA["series_3"], rtol=1e-9) and client.get("/api/examples/10").status_code == 404
 
@@ -94,3 +97,83 @@ def test_limits(client, monkeypatch):
 def test_busy(client, monkeypatch):
     monkeypatch.setattr(demo.MODELS, "waiting", 99)
     assert client.post("/api/predict", json={"values": DATA["series_0"].tolist()}).status_code == 503
+
+
+def upload(client, name, data):
+    return client.post("/api/read", params={"name": name}, content=data, headers={"Content-Type": "application/octet-stream"})
+
+
+def column(answer, name):
+    assert answer.status_code == 200, answer.text
+    return next(item for item in answer.json()["columns"] if item["name"] == name)
+
+
+def test_read_numpy(client):
+    x = DATA["series_1"]
+    packed = io.BytesIO()
+    np.savez_compressed(packed, values=x, pair=np.stack([x, -x]), names=np.array(["a", "b"]))
+    answer = upload(client, "series.npz", packed.getvalue())
+    assert [item["name"] for item in answer.json()["columns"]] == ["values", "pair[0]", "pair[1]"] and answer.json()["prefer"] == "first"
+    assert np.allclose(column(answer, "values")["values"], x, rtol=1e-9) and np.allclose(column(answer, "pair[1]")["values"], -x, rtol=1e-9)
+    plain = io.BytesIO()
+    np.save(plain, x.astype(np.float32))
+    assert np.allclose(column(upload(client, "SERIES.NPY", plain.getvalue()), "array")["values"], x, rtol=1e-6)
+    body = client.post("/api/predict", json={"values": column(answer, "values")["values"]}).json()
+    assert (body["base"], body["events"][0]["type"]) == ("stochastic_trend", "mean_shift")
+
+
+def test_read_workbooks(client):
+    openpyxl = pytest.importorskip("openpyxl")
+    x = DATA["series_1"]
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "data"
+    sheet.append(["row", "value", "comment"])
+    for j, value in enumerate(x):
+        sheet.append([j, float(value) if j != 7 else "n/a", "ok"])
+    book.create_sheet("other")
+    packed = io.BytesIO()
+    book.save(packed)
+    answer = upload(client, "series.xlsx", packed.getvalue())
+    assert [item["name"] for item in answer.json()["columns"]] == ["row", "value"] and "first of 2 sheets" in answer.json()["note"]
+    found = column(answer, "value")
+    assert found["skipped"] == 1 and np.allclose(found["values"], np.delete(x, 7), rtol=1e-9)
+    pytest.importorskip("xlrd")
+    old = upload(client, "series.xls", (ROOT / "tests" / "data" / "series.xls").read_bytes())
+    assert np.allclose(column(old, "value")["values"], x, rtol=1e-9) and old.json()["prefer"] == "last"
+
+
+def test_read_parquet(client):
+    pyarrow = pytest.importorskip("pyarrow")
+    import pyarrow.parquet
+    x = DATA["series_1"]
+    table = pyarrow.table({"t": np.arange(len(x)), "value": x, "label": ["a"] * len(x)})
+    packed = io.BytesIO()
+    pyarrow.parquet.write_table(table, packed)
+    answer = upload(client, "series.parquet", packed.getvalue())
+    assert [item["name"] for item in answer.json()["columns"]] == ["t", "value"]
+    assert np.allclose(column(answer, "value")["values"], x, rtol=1e-9)
+    long = io.BytesIO()
+    pyarrow.parquet.write_table(pyarrow.table({"value": np.zeros(10_001)}), long)
+    assert "10,001 rows" in upload(client, "long.parquet", long.getvalue()).json()["detail"]
+
+
+def test_read_limits(client):
+    def refused(name, data, code=422):
+        answer = upload(client, name, data)
+        assert answer.status_code == code, answer.text
+        return answer.json()["detail"]
+    assert "not read here" in refused("series.pdf", b"1 2 3") and "not read here" in refused("", b"1 2 3")
+    assert "empty" in refused("series.npz", b"")
+    assert "damaged" in refused("series.xlsx", b"not a workbook") and "damaged" in refused("series.npz", b"not an archive")
+    assert "could not be read" in refused("../../series.parquet", b"not a table")
+    assert refused("series.npy", b"x" * (demo.MAX_UPLOAD + 1), 413)
+    bomb = io.BytesIO()
+    np.savez_compressed(bomb, values=np.zeros(9_000_000))             # 72 MB of zeros in a few kilobytes
+    assert len(bomb.getvalue()) < 200_000 and "too large when unpacked" in refused("series.npz", bomb.getvalue())
+    objects = io.BytesIO()
+    np.savez(objects, values=np.array([{"a": 1}], dtype=object))      # would need pickle
+    assert "No column of numbers" in refused("series.npz", objects.getvalue())
+    long = io.BytesIO()
+    np.save(long, np.zeros(10_001))
+    assert "10,001 rows" in refused("series.npy", long.getvalue())

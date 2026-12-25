@@ -5,121 +5,207 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ts-detection demo</title>
 <meta name="description" content="Base type, events and their locations in a univariate time series.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
-<main class="page viz-root">
+<div class="page viz-root">
 
-  <header class="top">
-    <h1>ts-detection</h1>
-    <p class="lead">Give it one time series. The detector reports the base type of the series, the events in it and where each event is, and from these whether the series is stationary.</p>
+  <header class="top"><div class="bar">
+    <a class="brand" href="./">
+      <svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M5 17.5l4-1.5 3 1 3.2-9 3.3 11 3-3.5 2.5 1"/></svg>
+      <span>ts-detection</span>
+      <span class="chip" id="version" hidden></span>
+    </a>
     <nav class="links" aria-label="Project">
-      <a href="https://github.com/KereMath/ts-detection">Code</a>
-      <a href="https://pypi.org/project/tsdetect/">Python package</a>
-      <a href="https://huggingface.co/keremath/ts-detection">Weights</a>
+      <a href="https://github.com/KereMath/ts-detection">GitHub</a>
+      <a href="https://pypi.org/project/tsdetect/">PyPI</a>
+      <a href="https://huggingface.co/keremath/ts-detection">Hugging Face</a>
       <a href="https://doi.org/10.5281/zenodo.25534711">Data</a>
     </nav>
-  </header>
+  </div></header>
 
-  <section class="card" aria-labelledby="input-title">
-    <h2 id="input-title">Series</h2>
-    <div class="row">
-      <label class="field">Example
-        <select id="example"><option value="">Choose an example</option></select>
-      </label>
-      <label class="field">File (CSV or text)
-        <input type="file" id="file" accept=".csv,.txt,.tsv,text/plain,text/csv">
-      </label>
-      <label class="field" id="column-field" hidden>Column
-        <select id="column"></select>
-      </label>
-    </div>
-    <label class="field wide" for="values">Values</label>
-    <textarea id="values" rows="6" spellcheck="false" autocomplete="off"
-              placeholder="One value per line, or separated by commas or spaces"></textarea>
-    <p class="hint" id="count">No values yet.</p>
+  <main>
+    <section class="hero">
+      <div>
+        <h1>What is in this time series?</h1>
+        <p class="lead">Give it one series. The detector names its base type, finds the events in it and where each one is, and from these says whether the series is stationary.</p>
+      </div>
+      <figure class="hero-art" aria-hidden="true">
+        <svg viewBox="0 0 440 190">
+          <g class="c-mean_shift">
+            <rect class="band" x="334.5" y="34" width="16.2" height="140"/>
+            <rect class="pill" x="334.5" y="32" width="16.2" height="4" rx="2"/>
+          </g>
+          <text class="art-label" x="342.7" y="24" text-anchor="middle">mean shift</text>
+          <path class="series" d="M14.0,114.2L15.7,111.2L17.4,110.6L18.3,107.8L20.8,112.7L23.4,106.3L26.0,107.1L26.8,105.8L27.7,109.5L30.2,113.9L31.1,118.4L33.7,122.5L36.2,120.7L37.1,124.2L37.9,128.1L39.6,122.4L41.4,126.0L43.1,131.5L44.8,134.2L46.5,132.4L49.0,132.8L50.8,127.0L52.5,129.7L54.2,134.1L55.0,137.3L57.6,145.4L58.4,140.7L59.3,137.6L62.7,147.4L63.6,143.0L65.3,146.6L67.9,150.5L68.7,149.4L70.4,147.5L72.1,147.9L74.7,138.6L75.5,136.2L78.1,142.5L79.0,141.9L79.8,144.0L83.2,143.3L84.9,140.9L86.7,145.1L88.4,140.6L89.2,139.3L91.8,144.4L92.6,143.8L94.3,138.6L96.1,139.8L97.8,137.2L99.5,137.3L102.0,132.4L102.9,134.7L104.6,131.1L106.3,137.3L108.9,144.6L109.7,142.1L112.3,139.7L113.2,136.5L114.0,140.4L116.6,138.2L119.1,141.6L120.0,146.7L122.6,142.6L123.4,142.1L126.0,134.9L127.7,139.0L128.5,137.3L129.4,137.1L131.1,141.5L132.0,138.4L132.8,135.8L134.5,133.3L136.2,134.1L137.1,130.5L138.8,125.8L139.7,125.5L141.4,131.3L142.2,126.8L143.9,131.9L144.8,131.5L146.5,127.3L147.3,125.2L149.1,129.5L149.9,128.5L151.6,121.8L152.5,125.8L154.2,118.3L155.0,114.9L155.9,109.1L157.6,109.5L158.5,113.0L160.2,109.7L161.9,106.4L162.7,102.4L164.4,100.2L165.3,98.6L167.0,95.8L167.9,94.8L168.7,92.0L170.4,95.2L171.3,89.8L173.8,96.3L174.7,90.4L175.6,91.4L177.3,90.8L178.1,87.5L179.0,85.2L180.7,84.4L182.4,78.4L184.1,77.4L185.0,71.4L186.7,64.8L187.5,68.0L188.4,69.4L190.1,64.4L190.9,66.0L191.8,69.9L193.5,67.9L195.2,60.5L196.1,64.8L197.8,70.5L198.6,70.6L200.3,63.2L201.2,66.9L202.0,69.6L203.8,71.6L205.5,74.1L206.3,73.2L207.2,69.3L208.9,68.9L210.6,64.8L212.3,68.0L213.2,63.3L214.0,64.8L215.7,60.8L217.4,63.9L218.3,57.8L219.1,59.0L220.9,61.7L221.7,58.2L223.4,54.5L225.1,50.6L226.0,52.1L227.7,49.5L228.5,51.8L229.4,47.2L231.1,48.4L232.8,48.4L233.7,41.5L234.5,44.0L236.2,49.2L238.0,50.3L238.8,54.5L239.7,49.5L241.4,56.9L242.2,57.2L243.1,62.3L244.8,63.1L246.5,67.9L248.2,66.9L249.1,72.6L249.9,71.9L251.6,68.6L253.3,67.8L254.2,70.0L255.0,71.2L256.8,72.4L258.5,72.2L259.3,74.7L260.2,68.9L261.9,64.3L262.7,60.5L263.6,63.3L265.3,59.8L267.0,57.9L267.9,55.8L269.6,61.0L270.4,62.7L271.3,57.6L273.0,59.9L274.7,63.2L275.6,59.2L277.3,62.9L278.1,58.3L279.8,54.5L281.5,58.1L282.4,61.4L284.1,64.1L285.0,62.9L285.8,63.6L286.7,65.8L288.4,64.4L290.1,59.3L291.8,58.8L292.7,61.1L294.4,53.7L295.2,56.3L296.9,57.7L297.8,61.0L298.6,62.7L299.5,70.8L301.2,69.6L302.1,67.2L304.6,66.4L305.5,65.0L307.2,71.0L308.0,69.5L308.9,71.7L310.6,74.2L311.5,77.3L313.2,82.1L314.0,86.0L315.7,86.6L316.6,80.2L318.3,81.3L319.2,78.9L320.9,75.7L321.7,78.1L323.4,74.9L324.3,73.4L326.0,76.6L327.7,78.2L328.6,75.0L329.4,74.4L331.1,77.1L332.0,74.8L333.7,78.6L334.5,77.3L335.4,72.9L337.1,69.8L338.0,74.1L340.5,67.5L341.4,68.7L342.2,68.5L343.9,151.7L344.8,154.0L345.7,148.9L347.4,150.8L348.2,156.4L349.9,157.5L350.8,158.7L352.5,152.3L354.2,155.5L355.1,156.1L356.8,159.7L357.6,159.7L359.3,158.9L360.2,160.1L361.0,157.9L362.7,158.9L364.5,166.5L365.3,162.9L367.0,157.7L367.9,147.8L369.6,152.3L370.4,154.6L372.1,157.5L373.0,160.2L373.9,163.4L375.6,160.8L376.4,159.9L378.1,156.6L379.0,153.5L381.6,152.9L382.4,149.9L383.3,144.7L385.0,148.5L385.8,148.3L386.7,146.0L388.4,146.2L389.2,145.4L391.0,143.2L392.7,147.5L393.5,147.1L395.2,152.5L396.1,151.8L396.9,156.8L399.5,153.1L400.4,156.0L401.2,152.9L402.1,158.6L404.6,156.0L405.5,156.8L406.3,156.8L407.2,155.3L408.9,156.4L410.6,152.9L411.5,148.2L413.2,146.0L414.9,147.5L415.7,145.4L416.6,150.2L417.5,151.7L420.0,151.9L420.9,150.2L422.6,148.3L423.4,145.6L424.3,147.0L425.1,150.5"/>
+        </svg>
+        <figcaption>One of the examples below: a stochastic trend with a mean shift at step 375.</figcaption>
+      </figure>
+    </section>
 
-    <div class="row options">
-      <label class="field">Events from
-        <select id="events">
-          <option value="unet">Segmentation network (default)</option>
-          <option value="cnn_bilstm">CNN–BiLSTM models</option>
-        </select>
-      </label>
-      <label class="field">Stationarity gate
-        <select id="gate">
-          <option value="default">Default (0.95)</option>
-          <option value="balanced">Balanced (0.48)</option>
-          <option value="off">Off</option>
-        </select>
-      </label>
-      <label class="check"><input type="checkbox" id="deseasonalize" checked> Seasonality step</label>
-      <label class="check"><input type="checkbox" id="contextual"> Contextual anomalies</label>
-      <button type="button" id="run" class="primary">Analyze</button>
-    </div>
-    <p class="status" id="status" role="status" aria-live="polite"></p>
-  </section>
+    <section class="card" aria-labelledby="series-title">
+      <header class="card-head">
+        <span class="no" aria-hidden="true">1</span>
+        <h2 id="series-title">Series</h2>
+        <p class="sub"><span id="limits">50 to 10,000</span> values, any scale.</p>
+      </header>
 
-  <section id="result" hidden aria-label="Result">
-    <div class="tiles">
-      <div class="tile half">
-        <p class="tile-label">Stationarity</p>
-        <p class="tile-value hero" id="decision"></p>
-        <p class="tile-note" id="decision-note"></p>
+      <div id="examples-block">
+        <p class="eyebrow">Try an example</p>
+        <div class="examples" id="examples"></div>
       </div>
-      <div class="tile half">
-        <p class="tile-label">Base type</p>
-        <p class="tile-value" id="base"></p>
-        <div class="bars" id="base-bars"></div>
-      </div>
-      <div class="tile">
-        <p class="tile-label">Events</p>
-        <p class="tile-value" id="event-count"></p>
-        <p class="tile-note" id="event-note"></p>
-      </div>
-      <div class="tile">
-        <p class="tile-label">Seasonal periods</p>
-        <p class="tile-value" id="periods"></p>
-        <p class="tile-note" id="periods-note"></p>
-      </div>
-      <div class="tile">
-        <p class="tile-label">Stationarity gate</p>
-        <p class="tile-value" id="gate-score"></p>
-        <p class="tile-note" id="gate-note"></p>
-      </div>
-    </div>
 
-    <section class="card" aria-labelledby="chart-title">
-      <div class="card-head">
-        <div>
-          <h2 id="chart-title">Series and detected events</h2>
-          <p class="sub" id="chart-sub"></p>
+      <div class="sources">
+        <div class="source">
+          <p class="eyebrow">Upload a file</p>
+          <input type="file" id="file" class="sr" accept=".csv,.txt,.tsv,.xlsx,.xls,.parquet,.npz,.npy">
+          <label class="drop" id="drop" for="file">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5M4 15.5v2.5a2 2 0 002 2h12a2 2 0 002-2v-2.5"/></svg>
+            <span class="drop-main"><strong>Drop a file here</strong> or choose one</span>
+            <span class="drop-sub">CSV, TXT, XLSX, XLS, Parquet or NPZ, up to 5 MB</span>
+            <span class="drop-file" id="file-name" hidden></span>
+          </label>
+          <label class="field" id="column-field" hidden>Column
+            <select id="column"></select>
+          </label>
         </div>
-        <label class="check" id="adjusted-field" hidden><input type="checkbox" id="adjusted"> Show the series after the seasonality step</label>
+        <div class="source">
+          <label class="eyebrow" for="values">Or paste the values</label>
+          <textarea id="values" rows="6" spellcheck="false" autocomplete="off"
+                    placeholder="One value per line, or separated by commas or spaces"></textarea>
+        </div>
       </div>
-      <div id="chart" class="chart" tabindex="0" role="img"></div>
-      <p class="hint">Move the pointer over the chart, or focus it and use the arrow keys, to read the value and the scores at a time step.</p>
+
+      <div class="loaded">
+        <svg class="spark" id="preview" viewBox="0 0 240 40" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <p class="hint" id="count">No values yet.</p>
+      </div>
     </section>
 
-    <section class="card" aria-labelledby="table-title">
-      <div class="card-head">
-        <h2 id="table-title">Events</h2>
-        <button type="button" id="download">Download result (JSON)</button>
+    <section class="card" aria-labelledby="settings-title">
+      <header class="card-head">
+        <span class="no" aria-hidden="true">2</span>
+        <h2 id="settings-title">Settings</h2>
+        <p class="sub">As they stand, they are the released system.</p>
+      </header>
+
+      <div class="options">
+        <fieldset class="option">
+          <legend>Events from</legend>
+          <div class="segmented">
+            <label><input type="radio" name="events" value="unet" checked><span>U-Net segmentation network (default)</span></label>
+            <label><input type="radio" name="events" value="cnn_bilstm"><span>CNN–BiLSTM models</span></label>
+          </div>
+          <p class="hint">The networks that look for the five event types. The seasonality step, the stationarity gate and the base type stay the same for both. The CNN–BiLSTM models read the series as given, before the seasonality step.</p>
+        </fieldset>
+
+        <fieldset class="option">
+          <legend>Stationarity gate</legend>
+          <div class="segmented">
+            <label><input type="radio" name="gate" value="default" checked><span>Default <small>0.95</small></span></label>
+            <label><input type="radio" name="gate" value="balanced"><span>Balanced <small>0.48</small></span></label>
+            <label><input type="radio" name="gate" value="off"><span>Off</span></label>
+          </div>
+          <p class="hint">A separate classifier that scores one question: stationary with no events? At or above the threshold the answer is “stationary, no events”, whichever networks look for the events. Default suits general use, Balanced when only the stationarity answer matters.</p>
+        </fieldset>
+
+        <div class="option">
+          <label class="switch"><input type="checkbox" id="deseasonalize" checked><span class="track" aria-hidden="true"></span><span>Seasonality step</span></label>
+          <p class="hint">Takes a repeating cycle (7, 12, 24 or 52 steps long) out of the series before the networks read it, so that a regular wave is not mistaken for events. A series with a cycle is reported as not stationary. Switched off, the networks read the series as it is.</p>
+        </div>
+
+        <div class="option">
+          <label class="switch"><input type="checkbox" id="contextual"><span class="track" aria-hidden="true"></span><span>Contextual anomalies</span></label>
+          <p class="hint">Adds a sixth event type, found by a CNN–BiLSTM model: values that are unusual only in their context, such as their place in a cycle. The gate does not remove these.</p>
+        </div>
       </div>
-      <div class="table-wrap">
-        <table id="events-table">
-          <thead><tr><th scope="col">Type</th><th scope="col" class="num">Start</th><th scope="col" class="num">End</th><th scope="col" class="num">Location</th><th scope="col" class="num">Score</th></tr></thead>
-          <tbody></tbody>
-        </table>
+
+      <div class="actions">
+        <button type="button" id="run" class="primary">Analyze</button>
+        <p class="status" id="status" role="status" aria-live="polite"></p>
       </div>
-      <p class="hint" id="table-note"></p>
     </section>
-  </section>
+
+    <section class="card verdict" id="verdict" hidden aria-label="Decision">
+      <div class="verdict-main">
+        <p class="eyebrow">Decision</p>
+        <p class="verdict-text" id="decision"></p>
+        <p class="verdict-note" id="decision-note"></p>
+        <div class="found" id="found"></div>
+      </div>
+      <div class="verdict-side">
+        <p class="eyebrow">Base type</p>
+        <p class="base-name" id="base"></p>
+        <div class="bars" id="base-bars"></div>
+        <p class="hint" id="base-note"></p>
+      </div>
+    </section>
+
+    <section aria-labelledby="steps-title">
+      <h2 id="steps-title" class="block-title">How the answer is reached</h2>
+      <ol class="steps">
+        <li class="step" id="step-season">
+          <span class="step-no" aria-hidden="true">1</span>
+          <p class="step-name">Seasonality step</p>
+          <p class="step-what">Looks for a repeating cycle and takes it out of the series.</p>
+          <p class="step-out" hidden></p>
+        </li>
+        <li class="step" id="step-gate">
+          <span class="step-no" aria-hidden="true">2</span>
+          <p class="step-name">Stationarity gate</p>
+          <p class="step-what">Asks one question: stationary with no events? If so, the answer is given here.</p>
+          <p class="step-out" hidden></p>
+        </li>
+        <li class="step" id="step-base">
+          <span class="step-no" aria-hidden="true">3</span>
+          <p class="step-name">Base type</p>
+          <p class="step-what">Stationary, deterministic trend, stochastic trend or volatility, from the U-Nets.</p>
+          <p class="step-out" hidden></p>
+        </li>
+        <li class="step" id="step-events">
+          <span class="step-no" aria-hidden="true">4</span>
+          <p class="step-name">Events</p>
+          <p class="step-what">Where each event starts and ends, from the U-Nets or from the CNN–BiLSTM models.</p>
+          <p class="step-out" hidden></p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="result" hidden aria-label="Result">
+      <section class="card" aria-labelledby="chart-title">
+        <div class="card-head spread">
+          <div>
+            <h2 id="chart-title">Series and detected events</h2>
+            <p class="sub" id="chart-sub"></p>
+          </div>
+          <label class="switch small" id="adjusted-field" hidden><input type="checkbox" id="adjusted"><span class="track" aria-hidden="true"></span><span>Show the series after the seasonality step</span></label>
+        </div>
+        <div id="chart" class="chart" tabindex="0" role="img"></div>
+        <p class="hint">Move the pointer over the chart, or focus it and use the arrow keys, to read the value and the scores at a time step.</p>
+      </section>
+
+      <section class="card" aria-labelledby="table-title">
+        <div class="card-head spread">
+          <h2 id="table-title">Events</h2>
+          <button type="button" id="download" class="quiet">Download result (JSON)</button>
+        </div>
+        <div class="table-wrap">
+          <table id="events-table">
+            <thead><tr><th scope="col">Type</th><th scope="col" class="num">Start</th><th scope="col" class="num">End</th><th scope="col" class="num">Location</th><th scope="col" class="num">Score</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="hint" id="table-note"></p>
+      </section>
+    </section>
+  </main>
 
   <footer class="foot">
-    <p>Series of <span id="limits">50 to 10,000</span> values. A series is processed in memory and is not stored. The networks were trained on synthetic data; long series take a few seconds.</p>
+    <p>A series is processed in memory and is not stored. The networks were trained on synthetic data; a long series takes a few seconds.</p>
   </footer>
-</main>
+</div>
 <script src="static/app.js" defer></script>
 </body>
 </html>

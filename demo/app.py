@@ -1,6 +1,6 @@
 """A web page for the detector: paste or upload one series and see what the system finds in it.
 
-    pip install fastapi uvicorn
+    pip install fastapi uvicorn                 # and openpyxl, xlrd, pyarrow for Excel and Parquet uploads
     python demo/app.py                          # http://127.0.0.1:8765
     python demo/app.py --host 0.0.0.0 --port 8080
 
@@ -13,10 +13,13 @@ Settings (environment variables):
     TSDETECT_DEMO_TRUST_PROXY   "1" behind a reverse proxy: the client address is read from X-Forwarded-For
 
 One series is analysed at a time. The series are processed in memory; they are not stored and not logged.
+Text files are read in the browser. Excel, Parquet and NumPy files are read by read_file.py in a process of its own.
 """
 import argparse
 import json
 import os
+import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -26,6 +29,7 @@ from typing import Literal
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -37,6 +41,9 @@ HERE = Path(__file__).resolve().parent
 EXAMPLES = HERE.parent / "examples" / "examples.npz"
 MIN_POINTS = 50
 MAX_BODY = 2_000_000          # bytes of one request
+MAX_UPLOAD = 5_000_000        # bytes of one uploaded file
+READABLE = {".xlsx": "xlsx", ".xls": "xls", ".parquet": "parquet", ".npz": "npz", ".npy": "npy"}
+READING = threading.Semaphore(2)      # files that are read at the same time
 HEADERS = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     "X-Content-Type-Options": "nosniff",
@@ -139,6 +146,38 @@ def cnn_thresholds():
             for name in EVENT_TYPES + (CONTEXTUAL,)}
 
 
+def preview(series, columns=48):
+    """A series as a few points between 0 and 1 for a thumbnail: the lowest and the highest value of every slice."""
+    x = np.asarray(series, dtype=np.float64)
+    low, high = float(x.min()), float(x.max())
+    x = (x - low) / (high - low) if high > low else np.full(len(x), 0.5)
+    out = []
+    for part in np.array_split(x, min(columns, len(x))):
+        a, b = int(part.argmin()), int(part.argmax())
+        out += [part[min(a, b)], part[max(a, b)]]
+    return rounded(out, 3)
+
+
+def read_table(data, kind):
+    """The numeric columns of an uploaded file, read by read_file.py in a process of its own."""
+    if not READING.acquire(timeout=20):
+        raise HTTPException(503, "The demo is busy. Try again in a moment.")
+    try:
+        command = [sys.executable, "-I", "-X", "utf8", str(HERE / "read_file.py"), kind, str(MIN_POINTS), str(setting("MAX_POINTS", 10000))]
+        one_thread = {name: "1" for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS")}
+        done = subprocess.run(command, input=data, capture_output=True, timeout=40, env={**os.environ, **one_thread})
+        out = json.loads(done.stdout)
+    except subprocess.TimeoutExpired:
+        raise HTTPException(422, "The file took too long to read.") from None
+    except ValueError:
+        raise HTTPException(422, "The file could not be read.") from None
+    finally:
+        READING.release()
+    if "error" in out:
+        raise HTTPException(422, out["error"])
+    return out
+
+
 def rounded(array, digits):
     return np.round(np.asarray(array, dtype=np.float64), digits).tolist()
 
@@ -177,7 +216,7 @@ app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
 @app.middleware("http")
 async def guard(request, call_next):
-    if int(request.headers.get("content-length") or 0) > MAX_BODY:
+    if int(request.headers.get("content-length") or 0) > (MAX_UPLOAD if request.url.path.endswith("/api/read") else MAX_BODY):
         response = JSONResponse({"detail": "The request is too large."}, status_code=413)
     else:
         response = await call_next(request)
@@ -204,7 +243,10 @@ def info():
         "max_points": setting("MAX_POINTS", 10000),
         "base_types": list(BASE_TYPES),
         "event_types": list(EVENT_TYPES) + [CONTEXTUAL],
-        "examples": [{"id": j, "length": len(series[j]), "truth": item["truth"]} for j, item in enumerate(labels)],
+        "max_upload": MAX_UPLOAD,
+        "formats": ["csv", "txt", "tsv"] + [name.lstrip(".") for name in READABLE],
+        "examples": [{"id": j, "length": len(series[j]), "truth": item["truth"], "preview": preview(series[j])}
+                     for j, item in enumerate(labels)],
     }
 
 
@@ -214,6 +256,23 @@ def example(number: int):
     if not 0 <= number < len(labels):
         raise HTTPException(404, "There is no such example.")
     return {"id": number, "truth": labels[number]["truth"], "values": [float(f"{v:.10g}") for v in series[number]]}
+
+
+@app.post("/api/read")
+async def read(request: Request, name: str = ""):
+    """An uploaded Excel, Parquet or NumPy file -> its numeric columns. The file is not kept."""
+    LIMITER.check(client_of(request))
+    kind = READABLE.get(Path(name).suffix.lower())
+    if kind is None:
+        raise HTTPException(422, "This kind of file is not read here. Use CSV, TXT, XLSX, XLS, Parquet or NPZ.")
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(413, "The file is larger than 5 MB.")
+    if not data:
+        raise HTTPException(422, "The file is empty.")
+    return await run_in_threadpool(read_table, bytes(data), kind)
 
 
 @app.post("/api/predict")

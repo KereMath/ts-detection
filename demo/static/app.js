@@ -9,8 +9,15 @@ const NAMES = {
 };
 /* The colour of an event type follows the type, in this fixed order. */
 const ORDER = ["point_anomaly", "collective_anomaly", "mean_shift", "variance_shift", "trend_shift", "contextual_anomaly"];
+const SOURCES = { unet: "the U-Net segmentation network", cnn_bilstm: "the CNN–BiLSTM models" };
+/* Files of these kinds are read by the server; every other file is read here as text. */
+const SERVER_FILES = ["xlsx", "xls", "parquet", "npz", "npy"];
+const KINDS = "Use CSV, TXT, XLSX, XLS, Parquet or NPZ.";
 const SVG = "http://www.w3.org/2000/svg";
-const state = { info: { min_points: 50, max_points: 10000, examples: [] }, values: [], result: null, table: null, hover: null };
+const state = {
+  info: { min_points: 50, max_points: 10000, max_upload: 5000000, examples: [] },
+  values: [], result: null, asked: null, table: null, note: "", tableNote: "", hover: null,
+};
 
 const $ = (id) => document.getElementById(id);
 function html(tag, className, text, parent) {
@@ -35,6 +42,23 @@ function number(value, digits) {
 }
 function plural(count, word) { return count + " " + (count === 1 ? word : word.endsWith("y") ? word.slice(0, -1) + "ies" : word + "s"); }
 function listed(parts) { return parts.length < 2 ? parts.join("") : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1]; }
+function choice(name) { return document.querySelector('input[name="' + name + '"]:checked').value; }
+function choose(name, value) {
+  const node = [...document.querySelectorAll('input[name="' + name + '"]')].find((input) => input.value === value);
+  if (node) node.checked = true;
+}
+
+/* A small line of a series, for the example cards and the preview of what was entered. */
+function spark(node, values) {
+  node.textContent = "";
+  if (!values || values.length < 2) return;
+  const box = node.viewBox.baseVal, pad = 3;
+  let low = Infinity, high = -Infinity;
+  for (const value of values) { if (value < low) low = value; if (value > high) high = value; }
+  const span = high - low || 1, step = (box.width - 2 * pad) / (values.length - 1);
+  const points = values.map((value, i) => (pad + i * step).toFixed(1) + "," + (box.height - pad - ((value - low) / span) * (box.height - 2 * pad)).toFixed(1));
+  svg("path", { class: "spark-line", d: "M" + points.join("L") }, node);
+}
 
 /* ---------- input ---------- */
 
@@ -54,7 +78,7 @@ function parseNumbers(text) {
   return { values, bad, decimalComma };
 }
 
-/* A file with a header row -> its numeric columns. Returns null when the file is a plain list of numbers. */
+/* A text file with a header row -> its numeric columns. Returns null when the file is a plain list of numbers. */
 function parseTable(text) {
   const lines = text.split(/\r?\n/).filter((line) => line.trim());
   if (lines.length < 2 || !/[A-Za-z_]/.test(lines[0])) return null;
@@ -67,7 +91,8 @@ function parseTable(text) {
   header.forEach((name, j) => {
     const cells = rows.map((row) => row[j]).filter((cell) => cell !== undefined && cell !== "");
     const numbers = cells.map(toNumber).filter(Number.isFinite);
-    if (cells.length && numbers.length >= 0.9 * cells.length) columns.push({ name: name || "column " + (j + 1), values: numbers });
+    if (cells.length && numbers.length >= 0.9 * cells.length)
+      columns.push({ name: name || "column " + (j + 1), values: numbers, skipped: cells.length - numbers.length });
   });
   return columns.length ? columns : null;
 }
@@ -92,7 +117,9 @@ function showCount() {
     if (decimalComma) text += " Commas were read as decimal commas.";
   }
   if (bad.length) text += " " + plural(bad.length, "entry") + " not a number.";
+  if (state.note) text += " " + state.note;
   $("count").textContent = text;
+  spark($("preview"), bad.length ? [] : thin(values, 120).map((pair) => pair[1]));
 }
 
 function setValues(values) {
@@ -106,12 +133,34 @@ function setStatus(text, isError) {
   node.className = "status" + (isError ? " error" : "");
 }
 
-function truthText(example) {
+function markExample(id) {
+  for (const card of $("examples").children) card.setAttribute("aria-pressed", String(card.dataset.id === String(id)));
+}
+
+function forget() {            /* what was entered no longer comes from an example or a file */
+  markExample(null);
+  state.table = null;
+  state.note = "";
+  state.tableNote = "";
+  $("column-field").hidden = true;
+  $("file-name").hidden = true;
+}
+
+function exampleCard(example) {
   const truth = example.truth;
-  const parts = [NAMES[truth.base] || truth.base];
-  parts.push(truth.events.length ? truth.events.map((name) => (NAMES[name] || name).toLowerCase()).join(", ") : "no events");
-  if (truth.seasonal_periods.length) parts.push("seasonal period " + truth.seasonal_periods.join(", "));
-  return "Example " + (example.id + 1) + " · " + whole.format(example.length) + " points · " + parts.join(" · ");
+  const card = html("button", "example", null, $("examples"));
+  card.type = "button";
+  card.dataset.id = String(example.id);
+  card.setAttribute("aria-pressed", "false");
+  const line = svg("svg", { class: "spark", viewBox: "0 0 160 40", preserveAspectRatio: "none", "aria-hidden": "true" }, card);
+  html("span", "example-title", NAMES[truth.base] || truth.base, card);
+  const parts = [truth.events.length ? truth.events.map((name) => (NAMES[name] || name).toLowerCase()).join(", ") : "no events"];
+  if (truth.seasonal_periods.length) parts.push("cycle of " + truth.seasonal_periods.join(" and "));
+  html("span", "example-sub", parts.join(" · "), card);
+  html("span", "example-sub", whole.format(example.length) + " points", card);
+  card.title = "Example " + (example.id + 1) + ": the true labels of the series";
+  card.addEventListener("click", () => loadExample(example.id));
+  spark(line, example.preview);
 }
 
 async function loadExample(id) {
@@ -120,36 +169,73 @@ async function loadExample(id) {
     const response = await fetch("api/examples/" + encodeURIComponent(id));
     if (!response.ok) throw new Error("The example could not be loaded.");
     const body = await response.json();
-    $("column-field").hidden = true;
+    forget();
+    markExample(id);
     setValues(body.values);
     await run();
   } catch (error) { setStatus(error.message, true); }
 }
 
-function readFile(file) {
+/* The column to start with: the last one that is not a row counter. */
+function firstChoice(columns) {
+  const counter = (values) => values.length > 2 && values.slice(1, 60).every((value, i) => value - values[i] === 1);
+  for (let j = columns.length - 1; j >= 0; j--) if (!counter(columns[j].values)) return j;
+  return columns.length - 1;
+}
+
+function useColumn(j) {
+  const column = state.table[j];
+  state.note = column.skipped ? plural(column.skipped, "cell") + " that " + (column.skipped === 1 ? "is" : "are") + " not a number " + (column.skipped === 1 ? "was" : "were") + " skipped." : "";
+  if (state.tableNote) state.note = (state.note + " " + state.tableNote).trim();
+  setValues(column.values);
+}
+
+async function readFile(file) {
   if (!file) return;
-  if (file.size > 5_000_000) { setStatus("The file is larger than 5 MB.", true); return; }
-  const reader = new FileReader();
-  reader.onload = () => {
-    const columns = parseTable(String(reader.result));
-    const field = $("column-field"), select = $("column");
+  const kind = (/\.([A-Za-z0-9]+)$/.exec(file.name) || ["", ""])[1].toLowerCase();
+  if (file.size > state.info.max_upload) { setStatus("The file is larger than 5 MB.", true); return; }
+  forget();
+  $("file-name").textContent = file.name;
+  $("file-name").hidden = false;
+  try {
+    let columns = null, note = "", prefer = "last";
+    if (SERVER_FILES.includes(kind)) {
+      setStatus("Reading the file…");
+      const response = await fetch("api/read?name=" + encodeURIComponent(file.name), {
+        method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "The file could not be read (" + response.status + ").");
+      columns = body.columns;
+      prefer = body.prefer;
+      note = [body.note, body.more ? "Only the first " + columns.length + " columns of numbers are offered." : ""].filter(Boolean).join(" ");
+    } else {
+      const text = await file.text();
+      if (text.slice(0, 4000).includes("\u0000")) throw new Error("This is not a text file. " + KINDS);
+      columns = parseTable(text);
+      if (!columns) {
+        $("values").value = text;
+        showCount();
+        setStatus("");
+        await run();
+        return;
+      }
+    }
+    const select = $("column");
     select.textContent = "";
     state.table = columns;
-    if (columns && columns.length) {
-      columns.forEach((column, j) => { const option = html("option", null, column.name, select); option.value = String(j); });
-      select.value = String(columns.length - 1);
-      field.hidden = columns.length < 2;
-      setValues(columns[columns.length - 1].values);
-    } else {
-      field.hidden = true;
-      $("values").value = String(reader.result);
-      showCount();
-    }
-    $("example").value = "";
+    state.tableNote = note;
+    columns.forEach((column, j) => { html("option", null, column.name, select).value = String(j); });
+    const first = prefer === "first" ? 0 : firstChoice(columns);
+    select.value = String(first);
+    $("column-field").hidden = columns.length < 2;
+    useColumn(first);
     setStatus("");
-  };
-  reader.onerror = () => setStatus("The file could not be read.", true);
-  reader.readAsText(file);
+    await run();
+  } catch (error) {
+    $("file-name").hidden = true;
+    setStatus(error.message || "The file could not be read.", true);
+  }
 }
 
 /* ---------- request ---------- */
@@ -159,50 +245,83 @@ async function run() {
   if (problem) { setStatus(problem, true); return; }
   const button = $("run");
   button.disabled = true;
-  $("result").classList.add("stale");
-  setStatus(values.length > 2000 ? "Analysing… a long series can take up to half a minute." : "Analysing…");
+  button.classList.add("busy");
+  button.textContent = "Analyzing";
+  for (const id of ["verdict", "result"]) $(id).classList.add("stale");
+  setStatus(values.length > 2000 ? "A long series can take up to half a minute." : "");
   try {
     const response = await fetch("api/predict", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        values, deseasonalize: $("deseasonalize").checked, gate: $("gate").value,
-        events: $("events").value, contextual: $("contextual").checked,
+        values, deseasonalize: $("deseasonalize").checked, gate: choice("gate"),
+        events: choice("events"), contextual: $("contextual").checked,
       }),
     });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "The request failed (" + response.status + ").");
+    const first = !state.result;
     state.values = values;
     state.result = body;
+    state.asked = { deseasonalize: $("deseasonalize").checked };
     state.hover = null;
     $("adjusted").checked = false;
     render();
     setStatus("Done in " + number(body.seconds, 1) + " s.");
+    const top = $("verdict");
+    top.classList.remove("fresh");
+    void top.offsetWidth;
+    top.classList.add("fresh");
+    if (first || top.getBoundingClientRect().top < 0 || top.getBoundingClientRect().top > window.innerHeight * 0.6)
+      top.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
     setStatus(error.message || "The request failed.", true);
   } finally {
     button.disabled = false;
-    $("result").classList.remove("stale");
+    button.classList.remove("busy");
+    button.textContent = "Analyze";
+    for (const id of ["verdict", "result"]) $(id).classList.remove("stale");
   }
 }
 
 /* ---------- result ---------- */
 
+function step(id, text, mode) {
+  const node = $(id), out = node.querySelector(".step-out");
+  out.textContent = text;
+  out.hidden = false;
+  node.classList.toggle("muted", mode === "muted");
+  node.classList.toggle("decided", mode === "decided");
+}
+
 function render() {
   const r = state.result;
+  $("verdict").hidden = false;
   $("result").hidden = false;
 
   $("decision").textContent = r.stationary ? "Stationary" : "Not stationary";
   let reason;
-  if (r.gate_fired) reason = "The stationarity gate scored " + number(r.gate_score, 2) + ", at or above its threshold of " + number(r.gate_threshold, 2) + ".";
-  else if (r.stationary) reason = "Stationary base type, no event and no seasonal period.";
+  if (r.gate_fired && r.stationary) reason = "The stationarity gate scored " + number(r.gate_score, 2) + ", at or above its threshold of " + number(r.gate_threshold, 2) + ".";
+  else if (r.stationary) reason = "Stationary base type, no event and no seasonal cycle.";
   else {
     const because = [];
     if (r.base !== "stationary") because.push("the base type is " + NAMES[r.base].toLowerCase());
     if (r.events.length) because.push(plural(r.events.length, "event") + (r.events.length === 1 ? " was" : " were") + " found");
-    if (r.seasonal_periods.length) because.push("a seasonal period was found");
+    if (r.seasonal_periods.length) because.push("a seasonal cycle was found");
     reason = "Because " + listed(because) + ".";
   }
   $("decision-note").textContent = reason;
+
+  const counts = {};
+  for (const event of r.events) counts[event.type] = (counts[event.type] || 0) + 1;
+  const found = $("found");
+  found.textContent = "";
+  for (const name of ORDER.filter((key) => counts[key])) {
+    const tag = html("span", "tag c-" + name, null, found);
+    html("i", null, null, tag);
+    html("span", null, NAMES[name], tag);
+    html("b", null, String(counts[name]), tag);
+  }
+  for (const period of r.seasonal_periods) html("span", "tag", "Cycle of " + period + " steps", found);
 
   $("base").textContent = NAMES[r.base] || r.base;
   const bars = $("base-bars");
@@ -216,34 +335,39 @@ function render() {
     html("div", "bar-fill", null, track).style.width = (100 * p).toFixed(1) + "%";
     html("span", "bar-value", p.toFixed(2), row);
   }
+  $("base-note").textContent = r.gate_fired ? "Set by the stationarity gate. The bars are the probabilities from the U-Nets." : "Probabilities from the U-Nets.";
 
-  const counts = {};
-  for (const event of r.events) counts[event.type] = (counts[event.type] || 0) + 1;
-  $("event-count").textContent = String(r.events.length);
-  $("event-note").textContent = r.events.length
-    ? ORDER.filter((name) => counts[name]).map((name) => plural(counts[name], NAMES[name].toLowerCase())).join(", ")
-    : (r.gate_fired ? "The gate answered; events are not reported." : "No event was found.");
+  /* what each step did */
+  const stepOn = state.asked.deseasonalize, periods = r.seasonal_periods;
+  if (!stepOn) step("step-season", "Switched off", "muted");
+  else if (periods.length) step("step-season", (periods.length === 1 ? "Cycle of " + periods[0] : "Cycles of " + listed(periods.map(String))) + " steps taken out");
+  else step("step-season", "No cycle found");
 
-  const stepOn = $("deseasonalize").checked;
-  $("periods").textContent = r.seasonal_periods.length ? r.seasonal_periods.join(", ") : (stepOn ? "None" : "Not checked");
-  $("periods-note").textContent = r.seasonal_periods.length
-    ? "Removed before the networks read the series."
-    : (stepOn ? "The seasonality step found no period." : "The seasonality step is switched off.");
+  if (r.gate_threshold === null) step("step-gate", "Switched off", "muted");
+  else if (r.gate_fired) step("step-gate", "Score " + r.gate_score.toFixed(2) + ", at or above " + number(r.gate_threshold, 2) + ": stationary, no events", "decided");
+  else step("step-gate", "Score " + r.gate_score.toFixed(2) + ", below " + number(r.gate_threshold, 2) + ": the networks decide");
 
-  $("gate-score").textContent = r.gate_score === null ? "–" : r.gate_score.toFixed(2);
-  $("gate-note").textContent = r.gate_threshold === null
-    ? "The gate is switched off."
-    : "Threshold " + number(r.gate_threshold, 2) + (r.gate_fired ? ": stationary, no events." : ": below it, the networks decide.");
+  if (r.gate_fired) step("step-base", "Stationary, set by the gate", "muted");
+  else step("step-base", NAMES[r.base] + " (" + r.base_probabilities[r.base].toFixed(2) + ")");
+
+  const kinds = ORDER.filter((name) => counts[name]).map((name) => plural(counts[name], NAMES[name].toLowerCase()));
+  const from = r.event_source === "cnn_bilstm" ? "CNN–BiLSTM" : "U-Net";
+  if (kinds.length) step("step-events", kinds.join(", ") + (r.gate_fired ? "" : " · " + from));
+  else if (r.gate_fired) step("step-events", "Not reported: the gate answered", "muted");
+  else step("step-events", "No event found · " + from);
 
   $("adjusted-field").hidden = !r.adjusted;
-  const source = r.event_source === "cnn_bilstm" ? "the CNN–BiLSTM models" : "the segmentation network";
-  $("chart-sub").textContent = whole.format(r.length) + " points. Shaded spans are the detected events; the rows below show the score of each event type from " + source + ".";
+  $("chart-sub").textContent = whole.format(r.length) + " points. Shaded spans are the detected events; the rows below show the score of each event type from " + (SOURCES[r.event_source] || SOURCES.unet) + ".";
   $("chart").setAttribute("aria-label", "Line chart of the series with " + plural(r.events.length, "detected event") + ". The events are listed in the table below.");
 
   const body = $("events-table").querySelector("tbody");
   body.textContent = "";
   for (const event of r.events) {
     const row = html("tr", null, null, body);
+    row.tabIndex = 0;
+    const show = () => { $("chart").scrollIntoView({ behavior: "smooth", block: "center" }); point(event.location); };
+    row.addEventListener("click", show);
+    row.addEventListener("keydown", (pressed) => { if (pressed.key === "Enter" || pressed.key === " ") { pressed.preventDefault(); show(); } });
     const cell = html("td", null, null, row);
     const label = html("span", "type-cell c-" + event.type, null, cell);
     html("i", null, null, label);
@@ -254,7 +378,7 @@ function render() {
     html("td", "num", event.score.toFixed(3), row);
   }
   $("table-note").textContent = r.events.length
-    ? "Time steps count from 0. Start and end bound the event; the end is not part of it."
+    ? "Time steps count from 0. Start and end bound the event; the end is not part of it. Choose a row to see it on the chart."
     : "No events to list.";
   draw();
 }
@@ -455,13 +579,20 @@ function download() {
 }
 
 async function start() {
-  $("values").addEventListener("input", () => { showCount(); $("example").value = ""; });
-  $("file").addEventListener("change", (event) => readFile(event.target.files[0]));
-  $("column").addEventListener("change", (event) => { if (state.table) setValues(state.table[Number(event.target.value)].values); });
-  $("example").addEventListener("change", (event) => { if (event.target.value !== "") loadExample(event.target.value); });
+  $("values").addEventListener("input", () => { forget(); showCount(); });
+  $("file").addEventListener("change", (event) => { readFile(event.target.files[0]); event.target.value = ""; });
+  $("column").addEventListener("change", (event) => { if (state.table) { useColumn(Number(event.target.value)); run(); } });
   $("run").addEventListener("click", run);
   $("download").addEventListener("click", download);
   $("adjusted").addEventListener("change", draw);
+
+  const drop = $("drop");
+  for (const name of ["dragenter", "dragover"]) drop.addEventListener(name, (event) => { event.preventDefault(); drop.classList.add("over"); });
+  for (const name of ["dragleave", "drop"]) drop.addEventListener(name, () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (event) => { event.preventDefault(); readFile(event.dataTransfer.files[0]); });
+  /* a file dropped beside the box must not replace the page */
+  for (const name of ["dragover", "drop"]) window.addEventListener(name, (event) => event.preventDefault());
+
   const box = $("chart");
   box.addEventListener("keydown", (event) => {
     if (!view) return;
@@ -479,26 +610,21 @@ async function start() {
 
   try {
     const response = await fetch("api/info");
-    if (response.ok) state.info = await response.json();
+    if (response.ok) state.info = Object.assign(state.info, await response.json());
   } catch (error) { /* the page works without the examples */ }
   $("limits").textContent = state.info.min_points + " to " + whole.format(state.info.max_points);
-  const select = $("example");
-  for (const example of state.info.examples || []) {
-    const option = html("option", null, truthText(example), select);
-    option.value = String(example.id);
-  }
-  if (!(state.info.examples || []).length) select.closest("label").hidden = true;
+  if (state.info.version) { $("version").textContent = "v" + state.info.version; $("version").hidden = false; }
+  const examples = state.info.examples || [];
+  examples.forEach(exampleCard);
+  $("examples-block").hidden = !examples.length;
   showCount();
   /* A link can carry the choices: ?example=2&events=cnn_bilstm&gate=balanced&contextual=1&seasonality=0&at=385 */
   const query = new URLSearchParams(location.search);
-  for (const id of ["events", "gate"]) {
-    if ([...$(id).options].some((option) => option.value === query.get(id))) $(id).value = query.get(id);
-  }
+  for (const name of ["events", "gate"]) if (query.get(name)) choose(name, query.get(name));
   if (query.get("contextual") === "1") $("contextual").checked = true;
   if (query.get("seasonality") === "0") $("deseasonalize").checked = false;
   const asked = query.get("example");
-  if (asked !== null && /^\d+$/.test(asked) && Number(asked) >= 1 && Number(asked) <= (state.info.examples || []).length) {
-    select.value = String(Number(asked) - 1);
+  if (asked !== null && /^\d+$/.test(asked) && Number(asked) >= 1 && Number(asked) <= examples.length) {
     await loadExample(Number(asked) - 1);
     if (/^\d+$/.test(query.get("at") || "")) point(Number(query.get("at")));
   }

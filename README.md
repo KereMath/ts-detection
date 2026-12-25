@@ -9,6 +9,8 @@ A detector that describes a univariate time series: its **base type**, the **eve
 | Also reported | seasonal periods, the location of every event, the stationarity decision |
 | Input | one series of 50 to 10,000 points, any scale |
 
+**Try it in the browser:** https://www.ts-detect.com
+
 Classical unit-root and stationarity tests give one answer for the whole series. This system gives the reason and the place: a series can be a random walk with a mean shift at point 385, or stationary with three outliers.
 
 ## Two sets of models
@@ -158,7 +160,7 @@ python examples/quickstart.py                              # ten example series 
 
 ### Demo page
 
-`python demo/app.py` starts a web page for the detector: paste or upload one series and read the result from a chart. It needs `fastapi` and `uvicorn`; see `demo/README.md`.
+`python demo/app.py` starts the demo page on your own machine: choose an example, paste a series or upload a file (CSV, TXT, XLSX, XLS, Parquet, NPZ), and read the result from a chart. It needs `fastapi` and `uvicorn`; see `demo/README.md`.
 
 ## Method
 
