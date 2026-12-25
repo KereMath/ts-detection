@@ -15,10 +15,27 @@ Describes a univariate time series: its base type, the events in it, where each 
 | | |
 |---|---|
 | Base types | `stationary`, `deterministic_trend`, `stochastic_trend`, `volatility` |
-| Event types | `point_anomaly`, `collective_anomaly`, `mean_shift`, `variance_shift`, `trend_shift` |
+| Event types | `point_anomaly`, `collective_anomaly`, `mean_shift`, `variance_shift`, `trend_shift`, and optionally `contextual_anomaly` |
 | Input | one series of 50 to 10,000 points, any scale |
 
 Code, training scripts and tests: https://github.com/KereMath/ts-detection
+
+## Two sets of models
+
+This repository holds two sets of trained models. The first is the complete system. The second can take over its event part, or add contextual anomalies to it.
+
+| | Segmentation network and gate (default) | CNN–BiLSTM event models (by Pınar Cemre Yazıcı) |
+|---|---|---|
+| Networks | one 8-level 1D U-Net for all event types and the base type, ensemble of 5; an InceptionTime stationarity gate, ensemble of 3 | six independent CNN–BiLSTM networks, one per event type |
+| Gives | the base type, the five event types, the stationarity decision | the five event types and `contextual_anomaly`; no base type |
+| An event is | a region of time steps, with a location | a time step, an interval or a change point |
+| Reads | the series after the seasonality step | the series as given |
+| Size | 15.6 M parameters per U-Net, 320 MB in all | 32,000 to 94,000 parameters per network, 1.9 MB in all |
+| Files | `unet_*.safetensors`, `gate_*.safetensors`, `config.json` | `betise_event_models/` |
+| Use | `detector.predict(x)` | `detector.predict(x, events="cnn_bilstm")`; `detector.predict(x, contextual=True)` adds contextual anomalies to either |
+| Results | the tables under Results | reported by their author in `betise_event_models/README.md` |
+
+With `events="cnn_bilstm"` only the events change: the base type, the gate and the seasonal periods still come from the default system. The two sets of results come from different test sets and measures and cannot be compared.
 
 ## Files
 
@@ -29,7 +46,7 @@ One model repository holds the whole system. `Detector` downloads all of it (320
 | `unet_0.safetensors` … `unet_4.safetensors` | segmentation ensemble: five 8-level 1D U-Nets, 15.6 M parameters each |
 | `gate_0.safetensors` … `gate_2.safetensors` | stationarity gate: three InceptionTime classifiers, 0.4 M parameters each |
 | `config.json` | labels, padding levels, the threshold of each event type, the two gate thresholds |
-| `betise_event_models/` | six CNN–BiLSTM event models by Pınar Cemre Yazıcı, with her README: an optional second source of the five event types, and contextual anomalies |
+| `betise_event_models/` | the six CNN–BiLSTM event models, with the README of their author |
 
 ## Use
 
@@ -60,7 +77,7 @@ answer = gate.predict(np.loadtxt("series.csv"))
 answer.stationary, answer.score
 ```
 
-The optional event models (their weights also come with the code package):
+The CNN–BiLSTM event models (their weights also come with the code package):
 
 ```python
 x = np.loadtxt("series.csv")
@@ -75,6 +92,7 @@ result = detector.predict(x, contextual=True)       # the default system, plus c
 3. The **segmentation ensemble** gives, at every time step, the probability of each event type, and for the series the probability of each base type.
 4. The **stationarity gate** gives the probability that the series is stationary and event-free.
 5. If the gate score reaches its threshold, the answer is "stationary, no events". Otherwise the base type is the most probable one, and an event is reported wherever its probability reaches the threshold of its type.
+6. With `events="cnn_bilstm"` the events of step 5 come instead from the CNN–BiLSTM event models, which read the series as given and apply their own preprocessing. With `contextual=True` the contextual anomalies they find are added.
 
 Both gate thresholds are in `config.json`, and `predict` takes either of them, a number, or `None` for no gate:
 
