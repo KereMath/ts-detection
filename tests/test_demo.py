@@ -1,0 +1,96 @@
+"""The demo page: its answers against the detector, and its limits."""
+import importlib.util
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+from fastapi.testclient import TestClient  # noqa: E402
+
+from tsdetect.labels import CONTEXTUAL, EVENT_TYPES  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("tsdetect_demo", ROOT / "demo" / "app.py")
+demo = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(demo)
+DATA = np.load(ROOT / "examples" / "examples.npz")
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(demo.app) as started:
+        yield started
+
+
+@pytest.fixture(autouse=True)
+def fresh_limits():
+    demo.LIMITER.seen.clear()
+
+
+def spans(events):
+    return [(e["type"], e["start"], e["end"]) if isinstance(e, dict) else (e.type, e.start, e.end) for e in events]
+
+
+def test_page(client):
+    page = client.get("/")
+    assert page.status_code == 200 and "ts-detection" in page.text
+    assert "default-src 'self'" in page.headers["content-security-policy"]
+    assert "style=" not in page.text and "<script>" not in page.text          # nothing inline: the policy would block it
+    assert all(client.get("/static/" + name).status_code == 200 for name in ("app.js", "style.css"))
+    info = client.get("/api/info").json()
+    assert info["min_points"] == 50 and [item["length"] for item in info["examples"]] == [len(DATA[f"series_{j}"]) for j in range(10)]
+    example = client.get("/api/examples/3").json()
+    assert np.allclose(example["values"], DATA["series_3"], rtol=1e-9) and client.get("/api/examples/10").status_code == 404
+
+
+@pytest.mark.parametrize("j", [1, 5, 6])
+def test_answer_is_the_detector(client, j):
+    x = DATA[f"series_{j}"]
+    body = client.post("/api/predict", json={"values": x.tolist()}).json()
+    detector = demo.MODELS.get()
+    expected = detector.predict(x)
+    assert (body["base"], body["stationary"], body["seasonal_periods"]) == (expected.base, expected.stationary, expected.seasonal_periods)
+    assert spans(body["events"]) == spans(expected.events)
+    assert list(body["probabilities"]) == list(EVENT_TYPES) and body["length"] == len(x)
+    assert np.allclose([body["probabilities"][name] for name in EVENT_TYPES], expected.event_probabilities, atol=6e-4)
+    assert body["thresholds"] == {name: round(value, 3) for name, value in zip(EVENT_TYPES, detector.thresholds)}
+    assert body["gate_threshold"] == 0.95 and body["gate_fired"] is False
+    if expected.seasonal_periods:
+        assert np.allclose(body["adjusted"], expected.series, rtol=1e-5, atol=1e-9)
+    else:
+        assert body["adjusted"] is None
+
+
+def test_choices(client):
+    x = DATA["series_4"]
+    body = client.post("/api/predict", json={"values": x.tolist(), "events": "cnn_bilstm", "contextual": True, "gate": "off",
+                                             "deseasonalize": False}).json()
+    expected = demo.MODELS.get().predict(x, deseasonalize=False, gate_threshold=None, events="cnn_bilstm", contextual=True)
+    assert body["event_source"] == "cnn_bilstm" and spans(body["events"]) == spans(expected.events)
+    assert list(body["probabilities"]) == list(EVENT_TYPES) + [CONTEXTUAL] and body["thresholds"][CONTEXTUAL] is None
+    assert body["thresholds"]["mean_shift"] == 0.98 and body["gate_threshold"] is None and body["seasonal_periods"] == []
+    stationary = client.post("/api/predict", json={"values": DATA["series_0"].tolist(), "gate": "balanced"}).json()
+    assert stationary["stationary"] and stationary["gate_fired"] and stationary["gate_threshold"] == 0.48 and stationary["events"] == []
+
+
+def test_limits(client, monkeypatch):
+    def answer(values, **more):
+        return client.post("/api/predict", json={"values": values, **more})
+    assert answer([0.0, 1.0] * 20).status_code == 422                       # too short
+    assert answer([1.5] * 60).status_code == 422                            # a constant
+    assert answer([0.0, 1.0] * 30, events="lstm").status_code == 422        # unknown choice
+    assert client.post("/api/predict", content='{"values": [1, NaN' + ", 2" * 60 + "]}",
+                       headers={"Content-Type": "application/json"}).status_code == 422
+    monkeypatch.setenv("TSDETECT_DEMO_MAX_POINTS", "100")
+    assert "50 to 100" in answer([0.0, 1.0] * 60).json()["detail"]
+    assert client.post("/api/predict", content=b"x" * (demo.MAX_BODY + 1)).status_code == 413
+    monkeypatch.setenv("TSDETECT_DEMO_RATE", "2")
+    demo.LIMITER.seen.clear()
+    assert [answer([1.0]).status_code for _ in range(3)] == [422, 422, 429]
+
+
+def test_busy(client, monkeypatch):
+    monkeypatch.setattr(demo.MODELS, "waiting", 99)
+    assert client.post("/api/predict", json={"values": DATA["series_0"].tolist()}).status_code == 503

@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ts-detection demo</title>
+<meta name="description" content="Base type, events and their locations in a univariate time series.">
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+<main class="page viz-root">
+
+  <header class="top">
+    <h1>ts-detection</h1>
+    <p class="lead">Give it one time series. The detector reports the base type of the series, the events in it and where each event is, and from these whether the series is stationary.</p>
+    <nav class="links" aria-label="Project">
+      <a href="https://github.com/KereMath/ts-detection">Code</a>
+      <a href="https://pypi.org/project/tsdetect/">Python package</a>
+      <a href="https://huggingface.co/keremath/ts-detection">Weights</a>
+      <a href="https://doi.org/10.5281/zenodo.25534711">Data</a>
+    </nav>
+  </header>
+
+  <section class="card" aria-labelledby="input-title">
+    <h2 id="input-title">Series</h2>
+    <div class="row">
+      <label class="field">Example
+        <select id="example"><option value="">Choose an example</option></select>
+      </label>
+      <label class="field">File (CSV or text)
+        <input type="file" id="file" accept=".csv,.txt,.tsv,text/plain,text/csv">
+      </label>
+      <label class="field" id="column-field" hidden>Column
+        <select id="column"></select>
+      </label>
+    </div>
+    <label class="field wide" for="values">Values</label>
+    <textarea id="values" rows="6" spellcheck="false" autocomplete="off"
+              placeholder="One value per line, or separated by commas or spaces"></textarea>
+    <p class="hint" id="count">No values yet.</p>
+
+    <div class="row options">
+      <label class="field">Events from
+        <select id="events">
+          <option value="unet">Segmentation network (default)</option>
+          <option value="cnn_bilstm">CNN–BiLSTM models</option>
+        </select>
+      </label>
+      <label class="field">Stationarity gate
+        <select id="gate">
+          <option value="default">Default (0.95)</option>
+          <option value="balanced">Balanced (0.48)</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="deseasonalize" checked> Seasonality step</label>
+      <label class="check"><input type="checkbox" id="contextual"> Contextual anomalies</label>
+      <button type="button" id="run" class="primary">Analyze</button>
+    </div>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+  </section>
+
+  <section id="result" hidden aria-label="Result">
+    <div class="tiles">
+      <div class="tile half">
+        <p class="tile-label">Stationarity</p>
+        <p class="tile-value hero" id="decision"></p>
+        <p class="tile-note" id="decision-note"></p>
+      </div>
+      <div class="tile half">
+        <p class="tile-label">Base type</p>
+        <p class="tile-value" id="base"></p>
+        <div class="bars" id="base-bars"></div>
+      </div>
+      <div class="tile">
+        <p class="tile-label">Events</p>
+        <p class="tile-value" id="event-count"></p>
+        <p class="tile-note" id="event-note"></p>
+      </div>
+      <div class="tile">
+        <p class="tile-label">Seasonal periods</p>
+        <p class="tile-value" id="periods"></p>
+        <p class="tile-note" id="periods-note"></p>
+      </div>
+      <div class="tile">
+        <p class="tile-label">Stationarity gate</p>
+        <p class="tile-value" id="gate-score"></p>
+        <p class="tile-note" id="gate-note"></p>
+      </div>
+    </div>
+
+    <section class="card" aria-labelledby="chart-title">
+      <div class="card-head">
+        <div>
+          <h2 id="chart-title">Series and detected events</h2>
+          <p class="sub" id="chart-sub"></p>
+        </div>
+        <label class="check" id="adjusted-field" hidden><input type="checkbox" id="adjusted"> Show the series after the seasonality step</label>
+      </div>
+      <div id="chart" class="chart" tabindex="0" role="img"></div>
+      <p class="hint">Move the pointer over the chart, or focus it and use the arrow keys, to read the value and the scores at a time step.</p>
+    </section>
+
+    <section class="card" aria-labelledby="table-title">
+      <div class="card-head">
+        <h2 id="table-title">Events</h2>
+        <button type="button" id="download">Download result (JSON)</button>
+      </div>
+      <div class="table-wrap">
+        <table id="events-table">
+          <thead><tr><th scope="col">Type</th><th scope="col" class="num">Start</th><th scope="col" class="num">End</th><th scope="col" class="num">Location</th><th scope="col" class="num">Score</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint" id="table-note"></p>
+    </section>
+  </section>
+
+  <footer class="foot">
+    <p>Series of <span id="limits">50 to 10,000</span> values. A series is processed in memory and is not stored. The networks were trained on synthetic data; long series take a few seconds.</p>
+  </footer>
+</main>
+<script src="static/app.js" defer></script>
+</body>
+</html>

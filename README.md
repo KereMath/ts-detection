@@ -156,6 +156,10 @@ python scripts/predict.py series.csv --contextual          # also look for conte
 python examples/quickstart.py                              # ten example series with their true labels
 ```
 
+### Demo page
+
+`python demo/app.py` starts a web page for the detector: paste or upload one series and read the result from a chart. It needs `fastapi` and `uvicorn`; see `demo/README.md`.
+
 ## Method
 
 **Seasonality extraction.** The seasonality detection and extraction pipeline of BeTiSe, written by Pınar Cemre Yazıcı (`tsdetect/seasonality.py`, unchanged code, MIT license). It looks for the candidate periods with periodogram, decomposition and Fourier evidence, also tests for seasonal ARMA structure, and removes what it finds. The networks never see seasonality in training; this step is what makes seasonal series usable.
@@ -267,7 +271,8 @@ tsdetect/            the package
 weights/             5 + 3 networks (safetensors), config.json, model card
 scripts/             predict, reproduce, train_unet, train_gate, evaluate, push_to_hub
 examples/            ten example series and a quick-start script
-tests/               the released weights and the CNN–BiLSTM models against reference outputs, the location measures
+demo/                a web page for the detector
+tests/               the released weights and the CNN–BiLSTM models against reference outputs, the location measures, the demo page
 ```
 
 The weights are also on the Hugging Face Hub as [`keremath/ts-detection`](https://huggingface.co/keremath/ts-detection). Outside a clone, `Detector()` downloads them from there and `StationarityClassifier()` downloads only the gate; `from_pretrained("<user>/<name>")` takes another model repository. `weights/` is laid out as that model repository; `python scripts/push_to_hub.py <user>/<name>` uploads it, with the CNN–BiLSTM models, to a repository of your own.
