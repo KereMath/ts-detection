@@ -51,7 +51,7 @@ One model repository holds the whole system. `Detector` downloads all of it (320
 ## Use
 
 ```bash
-pip install git+https://github.com/KereMath/ts-detection.git
+pip install tsdetect
 ```
 
 ```python

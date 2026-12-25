@@ -13,7 +13,8 @@ from .labels import BASE_TYPES, CONTEXTUAL, EVENT_SOURCES, EVENT_TYPES, SHIFT_TY
 from .preprocess import pack, pad_length, remove_seasonality, znorm
 from .unet import SegmentationUNet
 
-DEFAULT_WEIGHTS = Path(__file__).resolve().parent.parent / "weights"
+DEFAULT_WEIGHTS = Path(__file__).resolve().parent.parent / "weights"     # weights/ of a cloned repository
+DEFAULT_REPOSITORY = "keremath/ts-detection"                             # the released weights on the Hugging Face Hub
 
 
 @dataclass
@@ -85,13 +86,12 @@ class StationarityResult:
 
 
 def resolve_weights(source, patterns=("config.json", "*.safetensors")):
-    """A local directory, or a Hugging Face model id; only the files matching `patterns` are downloaded, once, and cached."""
+    """A local directory, or a Hugging Face model id; only the files matching `patterns` are downloaded, once, and cached.
+    Without a source: weights/ of a cloned repository when it is there, otherwise the released weights on the Hub."""
     if source is None:
-        source = DEFAULT_WEIGHTS
+        source = DEFAULT_WEIGHTS if (DEFAULT_WEIGHTS / "config.json").is_file() else DEFAULT_REPOSITORY
     if Path(source).is_dir():
         return Path(source)
-    if source is DEFAULT_WEIGHTS:
-        raise FileNotFoundError(f"no weights directory at {DEFAULT_WEIGHTS}; pass a directory or a Hugging Face model id")
     from huggingface_hub import snapshot_download
     return Path(snapshot_download(str(source), allow_patterns=list(patterns)))
 

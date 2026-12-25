@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,6 +8,9 @@ version = "1.1.0"
 description = "Base type, events and their locations in a univariate time series"
 readme = "README.md"
 requires-python = ">=3.10"
+authors = [{ name = "Kerem Gür" }]
+license-files = ["third_party/betise/LICENSE"]
+keywords = ["time series", "stationarity", "anomaly detection", "change point detection"]
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
@@ -17,6 +20,11 @@ dependencies = [
     "safetensors>=0.4",
     "huggingface_hub>=0.23",
 ]
+
+[project.urls]
+Repository = "https://github.com/KereMath/ts-detection"
+Models = "https://huggingface.co/keremath/ts-detection"
+Data = "https://doi.org/10.5281/zenodo.25534711"
 
 [project.optional-dependencies]
 test = ["pytest"]

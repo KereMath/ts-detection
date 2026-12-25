@@ -70,6 +70,18 @@ def test_stationarity_classifier(detector):
             assert answer.stationary == (gate >= detector.config["gate_thresholds"][name] and not answer.seasonal_periods)
 
 
+def test_default_weights(monkeypatch, tmp_path):
+    """Without a source: weights/ of the repository; where there is none, the released weights on the Hub."""
+    import huggingface_hub
+    from tsdetect import detector as module
+    assert module.resolve_weights(None) == module.DEFAULT_WEIGHTS
+    asked = []
+    monkeypatch.setattr(module, "DEFAULT_WEIGHTS", tmp_path / "weights")
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda repo, allow_patterns: asked.append((repo, allow_patterns)) or str(tmp_path))
+    assert module.resolve_weights(None, ("config.json", "gate_*.safetensors")) == tmp_path
+    assert asked == [(module.DEFAULT_REPOSITORY, ["config.json", "gate_*.safetensors"])]
+
+
 def test_input_checks(detector):
     with pytest.raises(ValueError, match="at least 16"):
         detector.predict(np.arange(10.0))

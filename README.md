@@ -60,12 +60,18 @@ The series is stationary when the base type is `stationary`, no event is found a
 ## Install
 
 ```bash
+pip install tsdetect
+```
+
+The weights (about 320 MB) are downloaded from the [Hugging Face Hub](https://huggingface.co/keremath/ts-detection) on first use and cached. To work with the code, the scripts and the tests, clone the repository instead; it holds the same weights in `weights/`:
+
+```bash
 git clone https://github.com/KereMath/ts-detection.git
 cd ts-detection
 pip install -e .
 ```
 
-Python 3.10 or newer. The weights (about 320 MB) are in `weights/`. A GPU is not needed for inference. The optional CNN–BiLSTM event models need torch 2.5 or newer (`pip install -e ".[event-models]"`).
+Python 3.10 or newer. A GPU is not needed for inference. The CNN–BiLSTM event models need torch 2.5 or newer (`pip install "tsdetect[event-models]"`).
 
 ## Use
 
@@ -73,7 +79,7 @@ Python 3.10 or newer. The weights (about 320 MB) are in `weights/`. A GPU is not
 import numpy as np
 from tsdetect import Detector
 
-detector = Detector()                     # loads weights/ once
+detector = Detector()                     # loads the weights once: weights/ of a clone, otherwise from the Hub
 x = np.loadtxt("series.csv")              # one value per line
 
 result = detector.predict(x)
@@ -137,6 +143,8 @@ result.event_source      # 'unet' or 'cnn_bilstm'
 The models can also be used on their own: `from tsdetect.betise_event_models import EventModels`.
 
 ### Command line
+
+In a clone of the repository:
 
 ```bash
 python scripts/predict.py series.csv                       # one value per line, or one comma-separated line
@@ -262,7 +270,7 @@ examples/            ten example series and a quick-start script
 tests/               the released weights and the CNN–BiLSTM models against reference outputs, the location measures
 ```
 
-The weights are also on the Hugging Face Hub as [`keremath/ts-detection`](https://huggingface.co/keremath/ts-detection): `Detector.from_pretrained("keremath/ts-detection")` downloads them, and `StationarityClassifier.from_pretrained("keremath/ts-detection")` only the gate. `weights/` is laid out as that model repository; `python scripts/push_to_hub.py <user>/<name>` uploads it, with the CNN–BiLSTM models, to a repository of your own.
+The weights are also on the Hugging Face Hub as [`keremath/ts-detection`](https://huggingface.co/keremath/ts-detection). Outside a clone, `Detector()` downloads them from there and `StationarityClassifier()` downloads only the gate; `from_pretrained("<user>/<name>")` takes another model repository. `weights/` is laid out as that model repository; `python scripts/push_to_hub.py <user>/<name>` uploads it, with the CNN–BiLSTM models, to a repository of your own.
 
 ```bash
 pip install -e ".[test]" && pytest
