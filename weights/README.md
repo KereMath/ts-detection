@@ -29,6 +29,7 @@ One model repository holds the whole system. `Detector` downloads all of it (320
 | `unet_0.safetensors` … `unet_4.safetensors` | segmentation ensemble: five 8-level 1D U-Nets, 15.6 M parameters each |
 | `gate_0.safetensors` … `gate_2.safetensors` | stationarity gate: three InceptionTime classifiers, 0.4 M parameters each |
 | `config.json` | labels, padding levels, the threshold of each event type, the two gate thresholds |
+| `betise_event_models/` | six CNN–BiLSTM event models by Pınar Cemre Yazıcı, with her README: an optional second source of the five event types, and contextual anomalies |
 
 ## Use
 
@@ -57,6 +58,14 @@ from tsdetect import StationarityClassifier
 gate = StationarityClassifier.from_pretrained("<this repository's id>")
 answer = gate.predict(np.loadtxt("series.csv"))
 answer.stationary, answer.score
+```
+
+The optional event models (their weights also come with the code package):
+
+```python
+x = np.loadtxt("series.csv")
+result = detector.predict(x, events="cnn_bilstm")   # the five event types from the CNN–BiLSTM models
+result = detector.predict(x, contextual=True)       # the default system, plus contextual anomalies
 ```
 
 ## How it decides
@@ -103,7 +112,7 @@ Seasonal series (not seen in training), exact match without → with the seasona
 ## Limitations
 
 - Trained on synthetic data from one generator, on series of 50 to 10,000 points. Series longer than 10,000 points run but were not tested.
-- These networks detect only the five event types above. For contextual anomalies the code repository carries a separate, optional model.
+- The segmentation networks detect only the five event types above. Contextual anomalies are found only by the optional model in `betise_event_models/`.
 - Short series are hard: exact match is 0.59 on series of 50 to 100 points.
 - 14% of the event-free series of the seen test set received at least one event.
 - Shifts are located within a few points, not at the exact point.

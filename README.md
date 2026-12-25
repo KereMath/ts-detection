@@ -135,6 +135,8 @@ python examples/quickstart.py                              # ten example series 
 
 **Thresholds.** One threshold per event type, chosen on the validation set by coordinate ascent on exact match. They are stored in `weights/config.json`.
 
+**CNN–BiLSTM event models** (the second source of events, by P. C. Yazıcı). Six small networks, one per event type, each trained on its own. A network is a one-dimensional convolution (kernel 7, 64 channels) followed by a bidirectional LSTM (64 units in each direction); a small head reads both and gives one score at every time step. The networks have 80,000 to 94,000 parameters, the contextual one 32,000. The two anomaly networks mark the time steps whose score reaches 0.5. The three shift networks have a second head that scores every time step as the boundary between two regimes; the change points are the peaks of this score that reach a threshold chosen on validation data (0.98 for mean, 0.90 for variance and 0.80 for trend shifts), at least 10% of the series apart and not in its last 10%. The mean-shift network also receives, for every time step, the difference between the mean of the window after it and the mean of the window before it, at widths 8, 32 and 128. The contextual-anomaly network (a smaller convolution and LSTM) receives the series and a version with the seasonal component removed, puts every time step into one of three classes and keeps the runs of at least 10 time steps of the contextual class. The training of these networks is not part of this repository.
+
 ## Results
 
 Synthetic benchmark generated with [BeTiSe](https://doi.org/10.3390/cmsf2026016024), series of 50 to 10,000 points. Training used 45 combinations of a base type with at most two event types. *Unseen* combinations carry three to five event types and were never trained on. Exact match means the base type and the whole set of event types are correct. Figures are for the segmentation ensemble; the gate at 0.95 leaves them unchanged.
@@ -173,7 +175,7 @@ The fresh sets were used once, at the end, and entered no choice. The network wa
 
 ## Reproducing the results
 
-Every number above except the real series is computed by one script from the test data package (1.9 GB, not part of this repository):
+Every number above except the real series is computed by one script from the test data package (`ts-detection-test-data.zip`, 1.9 GB, in the [Zenodo record](https://doi.org/10.5281/zenodo.25534711) of the data; not part of this repository):
 
 ```bash
 python scripts/reproduce.py --data <test package>                           # every table
@@ -204,7 +206,7 @@ python scripts/evaluate.py   --data <package>/unet --weights <weights> --split v
 - **Segmentation network:** Adam, learning rate 1e-3, mixed precision, batches of 64 series from one padded length (fewer for long series, at most 320,000 points). Loss: cross-entropy for the base type plus weighted binary cross-entropy for the event types over the observed time steps. Targets: an anomaly marks its own time steps; a shift marks a band of `max(2, 2% of the length)` points on each side of its break point. Before every validation pass the batch-normalization statistics of each padded length are estimated again. Early stopping with patience 10; seeds 0 to 4.
 - **Gate:** 176,000 series, half event-free stationary, half taken equally from the other 44 groups, with the same length distribution on both sides. Binary cross-entropy, early stopping with patience 6 on a class-balanced validation loss; seeds 0 to 2.
 
-**Training data.** Synthetic series generated with [BeTiSe](https://github.com/ismailguzel/betise). The data package (11.6 GB) is not part of this repository. It has one folder per network, each holding everything that network was trained on, and its own README:
+**Training data.** Synthetic series generated with [BeTiSe](https://github.com/ismailguzel/betise). The data package (`ts-detection-training-data.zip`, 11.6 GB, in the same [Zenodo record](https://doi.org/10.5281/zenodo.25534711)) is not part of this repository. It has one folder per network, each holding everything that network was trained on, and its own README:
 
 | Folder | File | Content |
 |---|---|---|
@@ -237,7 +239,7 @@ examples/            ten example series and a quick-start script
 tests/               the released weights and the CNN–BiLSTM models against reference outputs, the location measures
 ```
 
-`weights/` is laid out as a Hugging Face model repository. After `python scripts/push_to_hub.py <user>/<name>`, the weights load with `Detector.from_pretrained("<user>/<name>")`; `StationarityClassifier.from_pretrained("<user>/<name>")` downloads only the gate.
+The weights are also on the Hugging Face Hub as [`keremath/ts-detection`](https://huggingface.co/keremath/ts-detection): `Detector.from_pretrained("keremath/ts-detection")` downloads them, and `StationarityClassifier.from_pretrained("keremath/ts-detection")` only the gate. `weights/` is laid out as that model repository; `python scripts/push_to_hub.py <user>/<name>` uploads it, with the CNN–BiLSTM models, to a repository of your own.
 
 ```bash
 pip install -e ".[test]" && pytest
@@ -261,3 +263,7 @@ This repository accompanies the M.S. thesis *Classification of Time Series Data 
 The seasonality extraction is by Pınar Cemre Yazıcı and is part of the BeTiSe project; its license is in `third_party/betise/LICENSE`. The CNN–BiLSTM event models in `tsdetect/betise_event_models/` are also hers and are distributed here unchanged, with her README. The training data comes from the BeTiSe generator:
 
 > Gür, K., Yazıcı, P., Erkaya, P., Türkmen, Y., Baytak, B., Güzel, İ., Karagöz, P., Yozgatlıgil, C. (2026). BeTiSe: A Comprehensive Benchmark Dataset for Univariate Time Series Stationarity and Structural Analysis. *Computer Sciences & Mathematics Forum*, 16(1), 24. https://doi.org/10.3390/cmsf2026016024
+
+The training data, the test data and the weights are archived on Zenodo:
+
+> Gür, K., Yazıcı, P. C., Erkaya, P., Türkmen, Y., Baytak, B., Güzel, İ., Karagöz, P., Yozgatlıgil, C. (2026). ts-detection Dataset: Synthetic Time Series with Base Type, Event Type and Event Location Labels. Zenodo. https://doi.org/10.5281/zenodo.25534711
