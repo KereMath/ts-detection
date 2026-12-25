@@ -157,10 +157,13 @@ function exampleCard(example) {
   card.dataset.id = String(example.id);
   card.setAttribute("aria-pressed", "false");
   const line = svg("svg", { class: "spark", viewBox: "0 0 160 40", preserveAspectRatio: "none", "aria-hidden": "true" }, card);
-  html("span", "example-title", NAMES[truth.base] || truth.base, card);
-  const parts = [truth.events.length ? truth.events.map((name) => (NAMES[name] || name).toLowerCase()).join(", ") : "no events"];
-  if (truth.seasonal_periods.length) parts.push("cycle of " + truth.seasonal_periods.join(" and "));
-  html("span", "example-sub", parts.join(" · "), card);
+  /* the name of the series: on a stationary base it is what the series carries */
+  const carries = truth.events.length > 0 || truth.seasonal_periods.length > 0;
+  html("span", "example-title", example.name || NAMES[truth.base] || truth.base, card);
+  const parts = [];
+  if (truth.base === "stationary") parts.push(carries ? "stationary base" : "no event, no cycle");
+  if (truth.seasonal_periods.length) parts.push("cycle of " + listed(truth.seasonal_periods.map(String)) + " steps");
+  if (parts.length) html("span", "example-sub", parts.join(" · "), card);
   html("span", "example-sub", whole.format(example.length) + " points", card);
   card.title = "Example " + (example.id + 1) + ": the true labels of the series";
   card.addEventListener("click", () => loadExample(example.id));

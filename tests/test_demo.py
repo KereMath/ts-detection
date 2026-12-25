@@ -68,10 +68,8 @@ def test_answer_is_the_detector(client, j):
 
 def test_series_name(client):
     """On a stationary base a series is named by what it carries; "stationary" alone means that nothing was found."""
-    from types import SimpleNamespace as result
-
     def name(base, events=(), periods=()):
-        return demo.series_name(result(base=base, events=[result(type=kind) for kind in events], seasonal_periods=list(periods)))
+        return demo.series_name(base, set(events), list(periods))
 
     assert name("stationary") == "Stationary"
     assert name("stationary", ["mean_shift"]) == "Mean shift"
@@ -83,6 +81,8 @@ def test_series_name(client):
     # series 1 is a random walk with one mean shift, series 8 a stationary base with outliers
     names = [client.post("/api/predict", json={"values": DATA[f"series_{j}"].tolist()}).json()["name"] for j in (1, 8)]
     assert names == ["Stochastic trend + mean shift", "Point anomaly"]
+    assert [item["name"] for item in client.get("/api/info").json()["examples"]][5:9] == [
+        "Seasonal cycle + point anomaly", "Mean shift", "Seasonal cycle", "Point anomaly"]
 
 
 def test_choices(client):

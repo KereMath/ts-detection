@@ -182,21 +182,20 @@ def rounded(array, digits):
     return np.round(np.asarray(array, dtype=np.float64), digits).tolist()
 
 
-def series_name(result):
-    """The name of the series: its base type and what it carries. A series that carries something on a
+def series_name(base, event_types, seasonal_periods):
+    """The name of a series: its base type and what it carries. A series that carries something on a
     stationary base is named by what it carries alone; "stationary" is kept for a stationary base with
     no event and no seasonal cycle."""
-    found = {event.type for event in result.events}
-    carried = ["seasonal cycle"] if result.seasonal_periods else []
-    carried += [name.replace("_", " ") for name in (*EVENT_TYPES, CONTEXTUAL) if name in found]
-    parts = carried if result.base == "stationary" else [result.base.replace("_", " "), *carried]
+    carried = ["seasonal cycle"] if seasonal_periods else []
+    carried += [name.replace("_", " ") for name in (*EVENT_TYPES, CONTEXTUAL) if name in event_types]
+    parts = carried if base == "stationary" else [base.replace("_", " "), *carried]
     return " + ".join(parts or ["stationary"]).capitalize()
 
 
 def describe(detector, result, values, query, seconds):
     """The result as JSON: the summary of `Result.to_dict` and what the page draws."""
     out = result.to_dict()
-    out["name"] = series_name(result)
+    out["name"] = series_name(result.base, result.event_types, result.seasonal_periods)
     score = result.gate_score
     gate = None if query.gate == "off" else float(detector.config["gate_thresholds"][query.gate])
     out["gate_score"] = None if score != score else round(score, 4)
@@ -259,7 +258,8 @@ def info():
         "event_types": list(EVENT_TYPES) + [CONTEXTUAL],
         "max_upload": MAX_UPLOAD,
         "formats": ["csv", "txt", "tsv"] + [name.lstrip(".") for name in READABLE],
-        "examples": [{"id": j, "length": len(series[j]), "truth": item["truth"], "preview": preview(series[j])}
+        "examples": [{"id": j, "length": len(series[j]), "truth": item["truth"], "preview": preview(series[j]),
+                      "name": series_name(item["truth"]["base"], item["truth"]["events"], item["truth"]["seasonal_periods"])}
                      for j, item in enumerate(labels)],
     }
 
