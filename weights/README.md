@@ -52,6 +52,8 @@ One model repository holds the whole system. `Detector` downloads all of it (320
 | `config.json` | labels, padding levels, the threshold of each event type, the two gate thresholds |
 | `betise_event_models/` | the six CNN–BiLSTM event models, with the README of their author |
 
+The six CNN–BiLSTM event models are also archived on Zenodo (`ts-detection-event-models.zip`): https://doi.org/10.5281/zenodo.25627752
+
 ## Use
 
 ```bash

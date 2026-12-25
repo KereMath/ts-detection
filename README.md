@@ -212,7 +212,7 @@ The fresh sets were used once, at the end, and entered no choice. The network wa
 
 ## Reproducing the results
 
-Every number above except the real series is computed by one script from the test data package (`ts-detection-test-data.zip`, 1.9 GB, in the [Zenodo record](https://doi.org/10.5281/zenodo.25534711) of the data; not part of this repository):
+Every number above except the real series is computed by one script from the test data package (`ts-detection-test-data.zip`, 1.9 GB, in the [Zenodo record](https://doi.org/10.5281/zenodo.25627752) of the data; not part of this repository):
 
 ```bash
 python scripts/reproduce.py --data <test package>                           # every table
@@ -243,7 +243,7 @@ python scripts/evaluate.py   --data <package>/unet --weights <weights> --split v
 - **Segmentation network:** Adam, learning rate 1e-3, mixed precision, batches of 64 series from one padded length (fewer for long series, at most 320,000 points). Loss: cross-entropy for the base type plus weighted binary cross-entropy for the event types over the observed time steps. Targets: an anomaly marks its own time steps; a shift marks a band of `max(2, 2% of the length)` points on each side of its break point. Before every validation pass the batch-normalization statistics of each padded length are estimated again. Early stopping with patience 10; seeds 0 to 4.
 - **Gate:** 176,000 series, half event-free stationary, half taken equally from the other 44 groups, with the same length distribution on both sides. Binary cross-entropy, early stopping with patience 6 on a class-balanced validation loss; seeds 0 to 2.
 
-**Training data.** Synthetic series generated with [BeTiSe](https://github.com/ismailguzel/betise). The data package (`ts-detection-training-data.zip`, 11.6 GB, in the same [Zenodo record](https://doi.org/10.5281/zenodo.25534711)) is not part of this repository. It has one folder per network, each holding everything that network was trained on, and its own README:
+**Training data.** Synthetic series generated with [BeTiSe](https://github.com/ismailguzel/betise). The data package (`ts-detection-training-data.zip`, 11.6 GB, in the same [Zenodo record](https://doi.org/10.5281/zenodo.25627752)) is not part of this repository. It has one folder per network, each holding everything that network was trained on, and its own README:
 
 | Folder | File | Content |
 |---|---|---|
@@ -302,6 +302,6 @@ The seasonality extraction is by Pınar Cemre Yazıcı and is part of the BeTiSe
 
 > Gür, K., Yazıcı, P., Erkaya, P., Türkmen, Y., Baytak, B., Güzel, İ., Karagöz, P., Yozgatlıgil, C. (2026). BeTiSe: A Comprehensive Benchmark Dataset for Univariate Time Series Stationarity and Structural Analysis. *Computer Sciences & Mathematics Forum*, 16(1), 24. https://doi.org/10.3390/cmsf2026016024
 
-The training data, the test data and the weights are archived on Zenodo:
+The training data, the test data, the weights and the six CNN–BiLSTM event models (`ts-detection-event-models.zip`) are archived on Zenodo:
 
-> Gür, K., Yazıcı, P. C., Erkaya, P., Türkmen, Y., Baytak, B., Güzel, İ., Karagöz, P., Yozgatlıgil, C. (2026). ts-detection Dataset: Synthetic Time Series with Base Type, Event Type and Event Location Labels. Zenodo. https://doi.org/10.5281/zenodo.25534711
+> Gür, K., Yazıcı, P. C., Erkaya, P., Türkmen, Y., Baytak, B., Güzel, İ., Karagöz, P., Yozgatlıgil, C. (2026). ts-detection Dataset: Synthetic Time Series with Base Type, Event Type and Event Location Labels. Zenodo. https://doi.org/10.5281/zenodo.25627752

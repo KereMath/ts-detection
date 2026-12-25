@@ -24,7 +24,7 @@ dependencies = [
 [project.urls]
 Repository = "https://github.com/KereMath/ts-detection"
 Models = "https://huggingface.co/keremath/ts-detection"
-Data = "https://doi.org/10.5281/zenodo.25534711"
+Data = "https://doi.org/10.5281/zenodo.25627752"
 Demo = "https://www.ts-detect.com"
 
 [project.optional-dependencies]
