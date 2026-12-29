@@ -258,7 +258,7 @@ def describe(detector, result, values, query, seconds):
     return out
 
 
-def answer(query):
+def answer(query, keep=True):
     """The answer to one query as JSON, and whether it was kept from an earlier run of the same example."""
     low, high = MIN_POINTS, setting("MAX_POINTS", 10000)
     values = np.asarray(query.values, dtype=np.float64)
@@ -279,18 +279,20 @@ def answer(query):
         raise HTTPException(422, str(error)) from None
     body = json.dumps(describe(detector, result, values, query, seconds), ensure_ascii=False, allow_nan=False,
                       separators=(",", ":")).encode("utf-8")
-    if key is not None:
+    if keep and key is not None:
         ANSWERS.kept[key] = body
     return body, False
 
 
 def warm(numbers=None):
     """Computes the answers of the example series with the choices the page starts with, the shortest series
-    first, so that a visitor who chooses an example does not wait."""
+    first, so that a visitor who chooses an example does not wait.  The first run after the start is several times
+    slower than the ones that follow, and the time goes into the answer: that run is made once more and not kept."""
     series, _ = examples()
-    for j in sorted(range(len(series)) if numbers is None else numbers, key=lambda j: len(series[j])):
+    order = sorted(range(len(series)) if numbers is None else numbers, key=lambda j: len(series[j]))
+    for j, keep in [(j, False) for j in order[:1]] + [(j, True) for j in order]:
         try:
-            answer(Query(values=served(series[j])))
+            answer(Query(values=served(series[j])), keep=keep)
         except Exception:                # it is computed when a visitor asks for it
             pass
 
