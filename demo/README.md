@@ -21,9 +21,17 @@ In a clone of the repository the page uses `weights/` and offers the ten example
 | `TSDETECT_DEMO_RATE` | 30 | requests per minute for one client |
 | `TSDETECT_DEMO_WAITING` | 4 | requests that may wait for the networks at the same time |
 | `TSDETECT_DEMO_TRUST_PROXY` | off | `1` behind a reverse proxy: the client address comes from `X-Forwarded-For` |
+| `TSDETECT_DEMO_URL` | not set | public address of the page, such as `https://www.example.org`: it goes into the link preview, and a visit to the same name without `www.` is sent there. Without it the preview uses the name the request was sent to |
+| `TSDETECT_DEMO_WARM` | on | `0`: the answers of the example series are not computed when the page starts |
 
 **Files.** CSV, TXT and TSV files are read in the browser. XLSX, XLS, Parquet and NPZ / NPY files (up to 5 MB) are sent to the server, where `read_file.py` reads them in a process of its own, with limits on memory and CPU time on Linux, and sends back the columns of numbers; a file with several such columns gets a column list on the page. From a workbook the first sheet is read. The `Dockerfile` in this folder installs the three reading libraries (and `defusedxml`).
 
 One series is analysed at a time, in one process. A series of 500 points takes about a second on a CPU, one of 10,000 points about ten seconds (most of it in the seasonality step). The series are processed in memory; they are not stored and not logged. The page loads nothing from other sites and uses relative addresses, so it also works under a path prefix of a reverse proxy.
+
+**Examples.** Each example card carries the label its series was generated with, and the result says whether the answer of the detector agrees with it. The answers of the ten examples are computed when the page starts (about a minute of CPU, in the background) and kept, so an example answers at once; another set of choices is computed once and kept as well. A series that a visitor brings is never kept.
+
+**Result.** The score of an event type has a panel of its own; a panel whose score stays under half of its threshold is folded to one row and can be opened. The chart can be saved as a PNG, the events and the scores per time step as CSV, the whole answer as JSON. The page also shows the Python code for the chosen settings.
+
+**Input.** Numbers written as `1.234,5` or `1,234.5` are read as such when every entry fits, and the page says how it read them. Entries that are not numbers can be skipped, and of a series longer than the limit the first or the last part can be analysed.
 
 A link can carry the choices: `?example=2&events=cnn_bilstm&gate=balanced&contextual=1&seasonality=0&at=385`.

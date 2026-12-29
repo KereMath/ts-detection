@@ -3,10 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ts-detection demo</title>
-<meta name="description" content="Base type, events and their locations in a univariate time series.">
+<title>ts-detection: what is in this time series?</title>
+<meta name="description" content="Paste or upload a time series. The detector names its base type, finds the events in it and where each one is, and says whether the series is stationary.">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f9f9f9">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0b">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ts-detection">
+<meta property="og:title" content="What is in this time series?">
+<meta property="og:description" content="Paste or upload a time series. The detector names its base type, finds the events in it and where each one is, and says whether the series is stationary.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="What is in this time series?">
+<meta name="twitter:description" content="Paste or upload a time series. The detector names its base type, finds the events in it and where each one is, and says whether the series is stationary.">
+<!--preview-->
 <link rel="icon" href="static/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="static/icon-180.png">
 <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
@@ -55,6 +66,7 @@
       <div id="examples-block">
         <p class="eyebrow">Try an example</p>
         <div class="examples" id="examples"></div>
+        <p class="hint examples-note">Each card says how its series was generated. The detector does not see that label; the result shows whether its answer agrees with it.</p>
       </div>
 
       <div class="sources">
@@ -81,6 +93,10 @@
       <div class="loaded">
         <svg class="spark" id="preview" viewBox="0 0 240 40" preserveAspectRatio="none" aria-hidden="true"></svg>
         <p class="hint" id="count">No values yet.</p>
+      </div>
+      <div class="notice" id="notice" role="status" hidden>
+        <p id="notice-text"></p>
+        <div class="notice-actions" id="notice-actions"></div>
       </div>
     </section>
 
@@ -136,6 +152,7 @@
         <dl class="facts">
           <div><dt>Seasonal cycle</dt><dd id="cycle"></dd></div>
           <div><dt>Events</dt><dd class="found" id="found"></dd></div>
+          <div id="label-row" hidden><dt>Example label</dt><dd id="label"></dd></div>
         </dl>
       </div>
       <div class="verdict-side">
@@ -183,7 +200,15 @@
             <h2 id="chart-title">Series and detected events</h2>
             <p class="sub" id="chart-sub"></p>
           </div>
-          <label class="switch small" id="adjusted-field" hidden><input type="checkbox" id="adjusted"><span class="track" aria-hidden="true"></span><span>Show the series after the seasonality step</span></label>
+          <div class="tools">
+            <label class="switch small" id="adjusted-field" hidden><input type="checkbox" id="adjusted"><span class="track" aria-hidden="true"></span><span>Show the series after the seasonality step</span></label>
+            <button type="button" id="save-chart" class="quiet">Download chart (PNG)</button>
+          </div>
+        </div>
+        <div class="panels" id="panels" hidden>
+          <span class="tools-label" id="panels-label">Score panels</span>
+          <div class="panel-chips" id="panel-chips" role="group" aria-labelledby="panels-label"></div>
+          <button type="button" class="link-button" id="panels-all" hidden></button>
         </div>
         <div id="chart" class="chart" tabindex="0" role="img"></div>
         <p class="hint" id="chart-note"></p>
@@ -192,7 +217,12 @@
       <section class="card" aria-labelledby="table-title">
         <div class="card-head spread">
           <h2 id="table-title">Events</h2>
-          <button type="button" id="download" class="quiet">Download result (JSON)</button>
+          <div class="tools" role="group" aria-labelledby="save-label">
+            <span class="tools-label" id="save-label">Download</span>
+            <button type="button" id="save-events" class="quiet">Events (CSV)</button>
+            <button type="button" id="save-scores" class="quiet">Scores (CSV)</button>
+            <button type="button" id="download" class="quiet">Result (JSON)</button>
+          </div>
         </div>
         <div class="table-wrap">
           <table id="events-table">
@@ -203,11 +233,83 @@
         <p class="hint" id="table-note"></p>
       </section>
     </section>
+
+    <section class="card" aria-labelledby="python-title">
+      <header class="card-head">
+        <h2 id="python-title">The same in Python</h2>
+        <p class="sub">This page runs the released package. The code follows the settings chosen above.</p>
+      </header>
+      <div class="code"><pre id="install-code">pip install tsdetect</pre><button type="button" class="quiet copy" data-copy="install-code">Copy</button></div>
+      <div class="code"><pre id="python-code"></pre><button type="button" class="quiet copy" data-copy="python-code">Copy</button></div>
+      <p class="hint">The weights (about 320 MB) are downloaded from the Hugging Face Hub on first use and cached. A GPU is not needed. More in the <a href="https://github.com/KereMath/ts-detection#use">README</a>.</p>
+    </section>
+
+    <section class="card" aria-labelledby="names-title">
+      <header class="card-head">
+        <h2 id="names-title">What the names mean</h2>
+        <p class="sub">A series is described by its base type and by what happens in it.</p>
+      </header>
+
+      <p class="eyebrow">Base type: how the series behaves on its own</p>
+      <div class="terms">
+        <div class="term"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="stationary" aria-hidden="true"></svg>
+          <h3>Stationary</h3><p>Moves around a fixed level with a fixed spread. Nothing about it changes over time.</p></div>
+        <div class="term"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="deterministic_trend" aria-hidden="true"></svg>
+          <h3>Deterministic trend</h3><p>Moves around a fixed line or curve. Take the trend away and a stationary series is left.</p></div>
+        <div class="term"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="stochastic_trend" aria-hidden="true"></svg>
+          <h3>Stochastic trend</h3><p>Wanders like a random walk: every shock stays in the series, so it does not return to a level.</p></div>
+        <div class="term"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="volatility" aria-hidden="true"></svg>
+          <h3>Volatility</h3><p>The level holds but the spread does not: calm stretches and restless stretches follow one another.</p></div>
+      </div>
+
+      <p class="eyebrow">Events: what happens in the series, and where</p>
+      <div class="terms">
+        <div class="term c-point_anomaly"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="point_anomaly" aria-hidden="true"></svg>
+          <h3>Point anomaly</h3><p>One value far from its neighbours.</p></div>
+        <div class="term c-collective_anomaly"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="collective_anomaly" aria-hidden="true"></svg>
+          <h3>Collective anomaly</h3><p>A run of values that is unusual as a group. Afterwards the series goes on as before.</p></div>
+        <div class="term c-mean_shift"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="mean_shift" aria-hidden="true"></svg>
+          <h3>Mean shift</h3><p>The level jumps at one point and stays there.</p></div>
+        <div class="term c-variance_shift"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="variance_shift" aria-hidden="true"></svg>
+          <h3>Variance shift</h3><p>The spread changes at one point and stays changed.</p></div>
+        <div class="term c-trend_shift"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="trend_shift" aria-hidden="true"></svg>
+          <h3>Trend shift</h3><p>The slope changes at one point.</p></div>
+        <div class="term c-contextual_anomaly"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="contextual_anomaly" aria-hidden="true"></svg>
+          <h3>Contextual anomaly</h3><p>A value of ordinary size in the wrong place, such as a high value where the cycle is low. Looked for only when switched on.</p></div>
+      </div>
+
+      <p class="eyebrow">Also reported</p>
+      <div class="terms">
+        <div class="term"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="seasonal_cycle" aria-hidden="true"></svg>
+          <h3>Seasonal cycle</h3><p>A pattern that repeats every fixed number of steps. The seasonality step looks for cycles of 7, 12, 24 and 52 steps.</p></div>
+        <div class="term wide">
+          <h3>How a series is named</h3><p>By its base type and what it carries: “Stochastic trend + mean shift”. On a stationary base the name is what the series carries alone: “Mean shift”, “Seasonal cycle”. “Stationary” is kept for a stationary base with no event and no cycle, and only such a series is reported as stationary.</p></div>
+      </div>
+      <p class="hint">The drawings are made up for this page; they are not output of the detector.</p>
+    </section>
+
+    <section class="card about" aria-labelledby="about-title">
+      <div>
+        <h2 id="about-title">About</h2>
+        <p>ts-detection accompanies the M.S. thesis <em>Classification of Time Series Data Based on Statistical Properties Using Machine Learning Models</em> by Kerem Recep Gür (Middle East Technical University, Department of Computer Engineering).</p>
+        <p>The seasonality step and the CNN–BiLSTM event models are by Pınar Cemre Yazıcı and are part of the BeTiSe project. The training data comes from the BeTiSe generator.</p>
+        <p class="about-links"><a href="https://github.com/KereMath/ts-detection">Code</a><a href="https://pypi.org/project/tsdetect/">Package</a><a href="https://huggingface.co/keremath/ts-detection">Weights</a><a href="https://doi.org/10.5281/zenodo.25627752">Data</a></p>
+      </div>
+      <div>
+        <h2>How to cite</h2>
+        <div class="cite"><p id="cite-paper">Gür, K., Yazıcı, P., Erkaya, P., Türkmen, Y., Baytak, B., Güzel, İ., Karagöz, P., Yozgatlıgil, C. (2026). BeTiSe: A Comprehensive Benchmark Dataset for Univariate Time Series Stationarity and Structural Analysis. Computer Sciences &amp; Mathematics Forum, 16(1), 24. https://doi.org/10.3390/cmsf2026016024</p>
+          <button type="button" class="quiet copy" data-copy="cite-paper">Copy</button></div>
+        <div class="cite"><p id="cite-data">Gür, K., Yazıcı, P. C., Erkaya, P., Türkmen, Y., Baytak, B., Güzel, İ., Karagöz, P., Yozgatlıgil, C. (2026). ts-detection Dataset: Synthetic Time Series with Base Type, Event Type and Event Location Labels. Zenodo. https://doi.org/10.5281/zenodo.25627752</p>
+          <button type="button" class="quiet copy" data-copy="cite-data">Copy</button></div>
+      </div>
+    </section>
   </main>
 
   <footer class="foot">
-    <p>A series is processed in memory and is not stored. The networks were trained on synthetic data; a long series takes a few seconds.</p>
+    <p>A series you bring is processed in memory and is not stored. The answers of the ten example series are kept, so they come at once. The networks were trained on synthetic data.</p>
   </footer>
+
+  <div class="toast" id="toast" aria-hidden="true" hidden><span class="toast-spin"></span><span id="toast-text"></span><span class="toast-time" id="toast-time"></span></div>
 </div>
 <script src="static/app.js" defer></script>
 </body>

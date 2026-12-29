@@ -11,13 +11,20 @@ Settings (environment variables):
     TSDETECT_DEMO_RATE          requests per minute for one client (default 30)
     TSDETECT_DEMO_WAITING       requests that may wait for the networks at the same time (default 4)
     TSDETECT_DEMO_TRUST_PROXY   "1" behind a reverse proxy: the client address is read from X-Forwarded-For
+    TSDETECT_DEMO_URL           public address of the page, such as https://www.example.org: it goes into the link
+                                preview, and a visit to the same name without "www." is sent there
+    TSDETECT_DEMO_WARM          "0": the answers of the example series are not computed when the page starts
 
 One series is analysed at a time. The series are processed in memory; they are not stored and not logged.
+The answers of the ten example series are kept, so an example is computed once; a visitor's own series never is.
 Text files are read in the browser. Excel, Parquet and NumPy files are read by read_file.py in a process of its own.
 """
 import argparse
+import hashlib
+import html
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -30,9 +37,10 @@ from typing import Literal
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import tsdetect
 from tsdetect.labels import BASE_TYPES, CONTEXTUAL, EVENT_TYPES
@@ -49,6 +57,15 @@ HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
 }
+# What a link to the page shows where it is shared. These tags need the full address of the page, so they are written here.
+PREVIEW = """<link rel="canonical" href="{address}/">
+<meta property="og:url" content="{address}/">
+<meta property="og:image" content="{address}/static/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A time series with a mean shift marked on it, under the line: What is in this time series?">
+<meta name="twitter:image" content="{address}/static/og.png">"""
 
 
 def setting(name, default):
@@ -109,8 +126,29 @@ class Limiter:
             times.append(now)
 
 
+class Answers:
+    """The answers of the example series, kept as they were sent, so that an example is computed once for each
+    set of choices. Only the examples: a series that a visitor brings is never kept."""
+
+    def __init__(self):
+        self.kept = {}
+        self.known = None
+
+    @staticmethod
+    def digest(values):
+        return hashlib.sha256(np.ascontiguousarray(values, dtype=np.float64).tobytes()).digest()
+
+    def key(self, values, query):
+        """What an answer is kept under, or None when the values are not one of the examples."""
+        if self.known is None:
+            self.known = {self.digest(served(series)): j for j, series in enumerate(examples()[0])}
+        number = self.known.get(self.digest(values))
+        return None if number is None else (number, query.deseasonalize, query.gate, query.events, query.contextual)
+
+
 MODELS = Models()
 LIMITER = Limiter()
+ANSWERS = Answers()
 
 
 class Query(BaseModel):
@@ -137,6 +175,11 @@ def examples(cache=[]):
                 series = [np.array(data[f"series_{j}"]) for j in range(len(labels))]
         cache.append((series, labels))
     return cache[0]
+
+
+def served(series):
+    """An example series as the page receives it: ten significant digits."""
+    return [float(f"{v:.10g}") for v in series]
 
 
 def cnn_thresholds():
@@ -215,9 +258,52 @@ def describe(detector, result, values, query, seconds):
     return out
 
 
+def answer(query):
+    """The answer to one query as JSON, and whether it was kept from an earlier run of the same example."""
+    low, high = MIN_POINTS, setting("MAX_POINTS", 10000)
+    values = np.asarray(query.values, dtype=np.float64)
+    if not low <= len(values) <= high:
+        raise HTTPException(422, f"The series has {len(values):,} values; this page accepts {low} to {high:,}.")
+    if not np.isfinite(values).all():
+        raise HTTPException(422, "The series holds missing or infinite values; fill or remove them first.")
+    if float(values.max()) == float(values.min()):
+        raise HTTPException(422, "Every value of the series is the same.")
+    key = ANSWERS.key(values, query)
+    if key in ANSWERS.kept:
+        return ANSWERS.kept[key], True
+    try:
+        detector, result, seconds = MODELS.predict(
+            values, deseasonalize=query.deseasonalize, gate_threshold=None if query.gate == "off" else query.gate,
+            events=query.events, contextual=query.contextual)
+    except (ValueError, RuntimeError) as error:
+        raise HTTPException(422, str(error)) from None
+    body = json.dumps(describe(detector, result, values, query, seconds), ensure_ascii=False, allow_nan=False,
+                      separators=(",", ":")).encode("utf-8")
+    if key is not None:
+        ANSWERS.kept[key] = body
+    return body, False
+
+
+def warm(numbers=None):
+    """Computes the answers of the example series with the choices the page starts with, the shortest series
+    first, so that a visitor who chooses an example does not wait."""
+    series, _ = examples()
+    for j in sorted(range(len(series)) if numbers is None else numbers, key=lambda j: len(series[j])):
+        try:
+            answer(Query(values=served(series[j])))
+        except Exception:                # it is computed when a visitor asks for it
+            pass
+
+
+def begin():
+    MODELS.get()
+    if os.environ.get("TSDETECT_DEMO_WARM", "1") != "0":
+        warm()
+
+
 @asynccontextmanager
 async def lifespan(app):
-    threading.Thread(target=MODELS.get, daemon=True).start()      # the page answers while the networks load
+    threading.Thread(target=begin, daemon=True).start()           # the page answers while the networks load
     yield
 
 
@@ -225,9 +311,40 @@ app = FastAPI(title="ts-detection demo", docs_url=None, redoc_url=None, openapi_
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
 
+def fixed_address():
+    """TSDETECT_DEMO_URL as (scheme, host), or None when it is not set or is not an address."""
+    found = re.fullmatch(r"(https?)://([A-Za-z0-9.-]{1,253}(?::\d{1,5})?)/?", os.environ.get("TSDETECT_DEMO_URL", "").strip())
+    return (found.group(1), found.group(2).lower()) if found else None
+
+
+def public_address(request):
+    """Where visitors reach the page: TSDETECT_DEMO_URL, otherwise the name the request was sent to."""
+    fixed = fixed_address()
+    if fixed:
+        return f"{fixed[0]}://{fixed[1]}"
+    host = request.headers.get("host", "")
+    if not re.fullmatch(r"[A-Za-z0-9.-]{1,253}(?::\d{1,5})?", host):
+        return None
+    scheme = request.url.scheme
+    if os.environ.get("TSDETECT_DEMO_TRUST_PROXY") == "1" and request.headers.get("x-forwarded-proto") in ("http", "https"):
+        scheme = request.headers["x-forwarded-proto"]
+    return f"{scheme}://{host.lower()}"
+
+
+def with_www(request):
+    """The same address with "www.", when the page was asked for under the name of TSDETECT_DEMO_URL without it."""
+    fixed = fixed_address()
+    if not fixed or not fixed[1].startswith("www.") or request.headers.get("host", "").lower() != fixed[1][4:]:
+        return None
+    return f"{fixed[0]}://{fixed[1]}{request.url.path}" + (f"?{request.url.query}" if request.url.query else "")
+
+
 @app.middleware("http")
 async def guard(request, call_next):
-    if int(request.headers.get("content-length") or 0) > (MAX_UPLOAD if request.url.path.endswith("/api/read") else MAX_BODY):
+    moved = with_www(request)
+    if moved:
+        response = RedirectResponse(moved, status_code=301 if request.method in ("GET", "HEAD") else 308)
+    elif int(request.headers.get("content-length") or 0) > (MAX_UPLOAD if request.url.path.endswith("/api/read") else MAX_BODY):
         response = JSONResponse({"detail": "The request is too large."}, status_code=413)
     else:
         response = await call_next(request)
@@ -237,9 +354,31 @@ async def guard(request, call_next):
     return response
 
 
-@app.get("/")
-def page():
-    return FileResponse(HERE / "static" / "index.html", media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+@app.exception_handler(StarletteHTTPException)
+async def problem(request, error):
+    """An address that does not exist gets a page when a browser asks for it; everything else gets JSON."""
+    path = request.url.path
+    if (error.status_code == 404 and request.method in ("GET", "HEAD") and not path.startswith(("/api/", "/static/"))
+            and "text/html" in request.headers.get("accept", "")):
+        text = (HERE / "static" / "404.html").read_text(encoding="utf-8")
+        return HTMLResponse(text.replace("{root}", "../" * (path.count("/") - 1)), status_code=404)
+    return JSONResponse({"detail": error.detail}, status_code=error.status_code, headers=getattr(error, "headers", None))
+
+
+@app.api_route("/", methods=["GET", "HEAD"])
+def page(request: Request):
+    address = public_address(request)
+    tags = PREVIEW.format(address=html.escape(address, quote=True)) if address else ""
+    body = (HERE / "static" / "index.html").read_text(encoding="utf-8").replace("<!--preview-->", tags).encode("utf-8")
+    headers = {"Cache-Control": "no-cache", "ETag": '"' + hashlib.sha256(body).hexdigest()[:32] + '"'}
+    if request.headers.get("if-none-match") == headers["ETag"]:
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type="text/html; charset=utf-8", headers=headers)
+
+
+@app.get("/robots.txt")
+def robots():
+    return PlainTextResponse("User-agent: *\nAllow: /\nDisallow: /api/\n")
 
 
 @app.get("/healthz")
@@ -269,7 +408,7 @@ def example(number: int):
     series, labels = examples()
     if not 0 <= number < len(labels):
         raise HTTPException(404, "There is no such example.")
-    return {"id": number, "truth": labels[number]["truth"], "values": [float(f"{v:.10g}") for v in series[number]]}
+    return {"id": number, "truth": labels[number]["truth"], "values": served(series[number])}
 
 
 @app.post("/api/read")
@@ -292,21 +431,8 @@ async def read(request: Request, name: str = ""):
 @app.post("/api/predict")
 def predict(query: Query, request: Request):
     LIMITER.check(client_of(request))
-    low, high = MIN_POINTS, setting("MAX_POINTS", 10000)
-    values = np.asarray(query.values, dtype=np.float64)
-    if not low <= len(values) <= high:
-        raise HTTPException(422, f"The series has {len(values):,} values; this page accepts {low} to {high:,}.")
-    if not np.isfinite(values).all():
-        raise HTTPException(422, "The series holds missing or infinite values; fill or remove them first.")
-    if float(values.max()) == float(values.min()):
-        raise HTTPException(422, "Every value of the series is the same.")
-    try:
-        detector, result, seconds = MODELS.predict(
-            values, deseasonalize=query.deseasonalize, gate_threshold=None if query.gate == "off" else query.gate,
-            events=query.events, contextual=query.contextual)
-    except (ValueError, RuntimeError) as error:
-        raise HTTPException(422, str(error)) from None
-    return describe(detector, result, values, query, seconds)
+    body, kept = answer(query)
+    return Response(body, media_type="application/json", headers={"X-Answer": "kept"} if kept else None)
 
 
 def main():

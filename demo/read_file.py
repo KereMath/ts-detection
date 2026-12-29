@@ -18,6 +18,10 @@ UNPACKED = 64_000_000          # bytes a zipped file may hold when unpacked
 COLUMNS = 12                   # numeric columns that are sent back
 WIDTH = 64                     # columns of a sheet that are looked at
 NUMBER = re.compile(r"^[-+]?(\d+([.,]\d*)?|[.,]\d+)([eE][-+]?\d+)?$")
+# A number written with a mark between its thousands: 1.234,5 and 1.234.567 (point), 1,234.5 and 1,234,567 (comma).
+# 1.234 and 1,234 alone are not among them: there the mark is read as the decimal mark.
+POINT_GROUPS = re.compile(r"^[-+]?\d{1,3}(\.\d{3})+,\d+$|^[-+]?\d{1,3}(\.\d{3}){2,}$")
+COMMA_GROUPS = re.compile(r"^[-+]?\d{1,3}(,\d{3})+\.\d+$|^[-+]?\d{1,3}(,\d{3}){2,}$")
 LABELS = {"xlsx": "an Excel workbook", "xls": "an Excel workbook", "parquet": "a Parquet file", "npz": "a NumPy archive",
           "npy": "a NumPy array"}
 NEEDS = {"xlsx": "openpyxl", "xls": "xlrd", "parquet": "pyarrow"}
@@ -58,7 +62,11 @@ def as_number(cell):
         return None
     if isinstance(cell, str):
         text = cell.strip()
-        if not NUMBER.match(text):
+        if POINT_GROUPS.match(text):
+            text = text.replace(".", "")
+        elif COMMA_GROUPS.match(text):
+            text = text.replace(",", "")
+        elif not NUMBER.match(text):
             return None
         cell = text.replace(",", ".")
     try:

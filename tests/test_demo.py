@@ -1,6 +1,7 @@
 """The demo page: its answers against the detector, the files it reads, and its limits."""
 import importlib.util
 import io
+import os
 from pathlib import Path
 
 import numpy as np
@@ -13,9 +14,18 @@ from fastapi.testclient import TestClient  # noqa: E402
 from tsdetect.labels import CONTEXTUAL, EVENT_TYPES  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("tsdetect_demo", ROOT / "demo" / "app.py")
-demo = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(demo)
+os.environ["TSDETECT_DEMO_WARM"] = "0"          # the page does not compute the examples when it starts: a test asks for what it needs
+os.environ.pop("TSDETECT_DEMO_URL", None)
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location("tsdetect_" + name, ROOT / "demo" / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+demo = load("app")
 DATA = np.load(ROOT / "examples" / "examples.npz")
 
 
@@ -39,13 +49,60 @@ def test_page(client):
     assert page.status_code == 200 and "ts-detection" in page.text
     assert "default-src 'self'" in page.headers["content-security-policy"]
     assert "style=" not in page.text and "<script>" not in page.text          # nothing inline: the policy would block it
-    assert all(client.get("/static/" + name).status_code == 200 for name in ("app.js", "style.css", "favicon.svg"))
+    assert all(client.get("/static/" + name).status_code == 200 for name in ("app.js", "style.css", "favicon.svg", "og.png", "icon-180.png"))
     info = client.get("/api/info").json()
     assert info["min_points"] == 50 and [item["length"] for item in info["examples"]] == [len(DATA[f"series_{j}"]) for j in range(10)]
     assert info["formats"] == ["csv", "txt", "tsv", "xlsx", "xls", "parquet", "npz", "npy"]
     assert all(len(item["preview"]) <= 96 and 0 <= min(item["preview"]) and max(item["preview"]) <= 1 for item in info["examples"])
     example = client.get("/api/examples/3").json()
     assert np.allclose(example["values"], DATA["series_3"], rtol=1e-9) and client.get("/api/examples/10").status_code == 404
+
+
+def test_addresses(client, monkeypatch):
+    """The link preview, the page for an address that does not exist, and the name without "www."."""
+    page = client.get("/")
+    assert '<meta property="og:image" content="http://testserver/static/og.png">' in page.text and "<!--preview-->" not in page.text
+    assert client.get("/static/og.png").headers["content-type"] == "image/png"
+    assert client.get("/", headers={"If-None-Match": page.headers["etag"]}).status_code == 304
+    assert client.head("/").status_code == 200 and "Disallow: /api/" in client.get("/robots.txt").text
+    lost = client.get("/no/such/page", headers={"Accept": "text/html,*/*"})
+    assert lost.status_code == 404 and 'href="../../static/style.css"' in lost.text and 'href=".././"' not in lost.text
+    assert "There is no page" in lost.text and "default-src 'self'" in lost.headers["content-security-policy"]
+    assert "style=" not in lost.text and "<script" not in lost.text
+    assert client.get("/no-such-page").json() == {"detail": "Not Found"}                 # a program gets JSON, as before
+    assert client.get("/api/nothing", headers={"Accept": "text/html"}).json() == {"detail": "Not Found"}
+    assert client.get("/static/nothing.js", headers={"Accept": "text/html"}).json() == {"detail": "Not Found"}
+    assert 'og:image' not in client.get("/", headers={"Host": 'x"><b>'}).text                # a name that is not a name is not written
+    monkeypatch.setenv("TSDETECT_DEMO_URL", "https://www.example.org/")
+    assert '<link rel="canonical" href="https://www.example.org/">' in client.get("/").text
+    moved = client.get("/?example=2", headers={"Host": "example.org"}, follow_redirects=False)
+    assert (moved.status_code, moved.headers["location"]) == (301, "https://www.example.org/?example=2")
+    posted = client.post("/api/predict", json={"values": [1.0]}, headers={"Host": "EXAMPLE.org"}, follow_redirects=False)
+    assert (posted.status_code, posted.headers["location"]) == (308, "https://www.example.org/api/predict")
+    assert client.get("/", headers={"Host": "www.example.org"}).status_code == 200
+    assert client.get("/", headers={"Host": "other.example.org"}, follow_redirects=False).status_code == 200
+    monkeypatch.setenv("TSDETECT_DEMO_URL", "javascript:alert(1)")
+    assert "javascript" not in client.get("/").text and "http://testserver/static/og.png" in client.get("/").text
+
+
+def test_examples_are_kept(client):
+    """The answer of an example is computed once for each set of choices; a series that a visitor brings is never kept."""
+    demo.ANSWERS.kept.clear()
+    x = client.get("/api/examples/8").json()["values"]
+    first = client.post("/api/predict", json={"values": x})
+    again = client.post("/api/predict", json={"values": x})
+    assert "x-answer" not in first.headers and again.headers["x-answer"] == "kept" and again.content == first.content
+    assert first.json()["name"] == "Point anomaly" and first.headers["content-type"] == "application/json"
+    assert "x-answer" not in client.post("/api/predict", json={"values": x, "gate": "off"}).headers          # other choices, another answer
+    assert client.post("/api/predict", json={"values": x, "gate": "off"}).headers["x-answer"] == "kept"
+    own = x[:-1]
+    assert all("x-answer" not in client.post("/api/predict", json={"values": own}).headers for _ in range(2))
+    assert sorted(demo.ANSWERS.kept) == [(8, True, "default", "unet", False), (8, True, "off", "unet", False)]
+    demo.ANSWERS.kept.clear()
+    demo.warm([7])                                                # what the page does for all ten when it starts
+    assert list(demo.ANSWERS.kept) == [(7, True, "default", "unet", False)]
+    assert client.post("/api/predict", json={"values": client.get("/api/examples/7").json()["values"]}).headers["x-answer"] == "kept"
+    demo.ANSWERS.kept.clear()
 
 
 @pytest.mark.parametrize("j", [1, 5, 6])
@@ -175,6 +232,13 @@ def test_read_parquet(client):
     long = io.BytesIO()
     pyarrow.parquet.write_table(pyarrow.table({"value": np.zeros(10_001)}), long)
     assert "10,001 rows" in upload(client, "long.parquet", long.getvalue()).json()["detail"]
+
+
+def test_numbers_with_marks_between_thousands():
+    """A cell of text is read as a number also when it is written as 1.234,5 or 1,234.5."""
+    as_number = load("read_file").as_number
+    cells = ["1.234,5", "1,234.5", "-12.345,67", "1.234.567", "1,234,567", "1,5", "1.234", "1,234", "12,3,4", "1.23.4", "n/a"]
+    assert [as_number(cell) for cell in cells] == [1234.5, 1234.5, -12345.67, 1234567.0, 1234567.0, 1.5, 1.234, 1.234, None, None, None]
 
 
 def test_read_limits(client):

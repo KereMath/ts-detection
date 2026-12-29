@@ -17,6 +17,9 @@ const SVG = "http://www.w3.org/2000/svg";
 const state = {
   info: { min_points: 50, max_points: 10000, max_upload: 5000000, examples: [] },
   values: [], result: null, asked: null, table: null, note: "", tableNote: "", hover: null,
+  example: null,      // the example the values came from, as long as they are unchanged
+  open: {},           // score panels that the visitor opened or folded by hand
+  peaks: {},          // highest score of every event type in the result
 };
 
 const $ = (id) => document.getElementById(id);
@@ -66,20 +69,34 @@ function spark(node, values) {
 
 /* ---------- input ---------- */
 
-/* Text -> numbers. A decimal comma is assumed when there is no point anywhere and every entry looks like 1,5. */
+/* Text -> numbers. Entries are separated by white space, semicolons or commas. Two ways of writing a number with a
+   comma are recognised when every entry fits them: 12,5 and 1.234,5 (decimal comma, points between the thousands),
+   and 1,234.5 (commas between the thousands). `reading` says which one was used, so that the page can say so. */
+const READINGS = {
+  comma: "Commas were read as decimal commas.",
+  "comma and points": "Commas were read as decimal commas and points as marks between thousands: 1.234,5 is 1234.5.",
+  thousands: "Commas were read as marks between thousands: 1,234.5 is 1234.5.",
+};
 function parseNumbers(text) {
   let source = text.trim();
-  if (!source) return { values: [], bad: [], decimalComma: false };
+  if (!source) return { values: [], bad: [], reading: null };
   const entries = source.split(/[\s;]+/).filter(Boolean);
-  const decimalComma = !source.includes(".") && /\d,\d/.test(source) && entries.length > 1 &&
-    entries.every((entry) => /^[-+]?\d+(,\d+)?([eE][-+]?\d+)?$/.test(entry));
-  if (decimalComma) source = source.replace(/,/g, ".");
+  let reading = null;
+  if (entries.length > 1) {
+    if (entries.every((entry) => /^[-+]?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?([eE][-+]?\d+)?$/.test(entry)) && entries.some((entry) => /,\d/.test(entry))) {
+      reading = entries.some((entry) => entry.includes(".")) ? "comma and points" : "comma";
+      source = entries.map((entry) => entry.replace(/\./g, "").replace(",", ".")).join(" ");
+    } else if (entries.every((entry) => /^[-+]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?([eE][-+]?\d+)?$/.test(entry)) && entries.some((entry) => /,\d{3}\./.test(entry))) {
+      reading = "thousands";
+      source = entries.map((entry) => entry.replace(/,/g, "")).join(" ");
+    }
+  }
   const values = [], bad = [];
   for (const token of source.split(/[\s,;]+/).filter(Boolean)) {
     const value = Number(token);
     if (Number.isFinite(value)) values.push(value); else bad.push(token);
   }
-  return { values, bad, decimalComma };
+  return { values, bad, reading };
 }
 
 /* A text file with a header row -> its numeric columns. Returns null when the file is a plain list of numbers. */
@@ -90,7 +107,12 @@ function parseTable(text) {
   const split = (line) => (delimiter ? line.split(delimiter) : [line]).map((cell) => cell.trim().replace(/^"|"$/g, ""));
   const header = split(lines[0]);
   const rows = lines.slice(1).map(split);
-  const toNumber = (cell) => Number(delimiter === "," ? cell : cell.replace(",", "."));
+  const toNumber = (cell) => {          /* where the comma does not separate the cells, it can belong to the number */
+    if (delimiter === ",") return Number(cell);
+    if (/^[-+]?\d{1,3}(\.\d{3})+,\d+$/.test(cell) || /^[-+]?\d{1,3}(\.\d{3}){2,}$/.test(cell)) return Number(cell.replace(/\./g, "").replace(",", "."));
+    if (/^[-+]?\d{1,3}(,\d{3})+\.\d+$/.test(cell) || /^[-+]?\d{1,3}(,\d{3}){2,}$/.test(cell)) return Number(cell.replace(/,/g, ""));
+    return Number(cell.replace(",", "."));
+  };
   const columns = [];
   header.forEach((name, j) => {
     const cells = rows.map((row) => row[j]).filter((cell) => cell !== undefined && cell !== "");
@@ -101,29 +123,74 @@ function parseTable(text) {
   return columns.length ? columns : null;
 }
 
+function notNumbers(bad) {
+  return plural(bad.length, "entry") + (bad.length === 1 ? " is not a number" : " are not numbers") + ", for example “" + bad[0].slice(0, 20) + "”.";
+}
+
+/* What was entered, and what stands in the way of analysing it: entries that are not numbers ("bad"), too many
+   values ("long") or too few ("short"). */
 function current() {
   const parsed = parseNumbers($("values").value);
   const { min_points: low, max_points: high } = state.info;
-  let problem = null;
-  if (parsed.bad.length) problem = plural(parsed.bad.length, "entry") + " not a number, for example “" + parsed.bad[0].slice(0, 20) + "”.";
-  else if (parsed.values.length < low || parsed.values.length > high)
-    problem = "The series has " + whole.format(parsed.values.length) + " values; this page accepts " + low + " to " + whole.format(high) + ".";
-  return { values: parsed.values, problem, decimalComma: parsed.decimalComma, bad: parsed.bad };
+  const count = parsed.values.length;
+  let problem = null, kind = null;
+  if (parsed.bad.length) { kind = "bad"; problem = notNumbers(parsed.bad); }
+  else if (count < low || count > high) {
+    kind = count > high ? "long" : "short";
+    problem = "The series has " + whole.format(count) + " values; this page accepts " + low + " to " + whole.format(high) + ".";
+  }
+  return { values: parsed.values, problem, kind, reading: parsed.reading, bad: parsed.bad };
 }
 
 function showCount() {
-  const { values, decimalComma, bad } = current();
+  const { values, reading, bad, kind } = current();
   let text = "No values yet.";
   if (values.length) {
     let low = Infinity, high = -Infinity;
     for (const value of values) { if (value < low) low = value; if (value > high) high = value; }
     text = whole.format(values.length) + " values, from " + number(low) + " to " + number(high) + ".";
-    if (decimalComma) text += " Commas were read as decimal commas.";
+    if (reading) text += " " + READINGS[reading];
   }
-  if (bad.length) text += " " + plural(bad.length, "entry") + " not a number.";
   if (state.note) text += " " + state.note;
   $("count").textContent = text;
   spark($("preview"), bad.length ? [] : thin(values, 120).map((pair) => pair[1]));
+  showNotice(kind, values, bad);
+}
+
+/* The problem with what was entered, said as soon as it is there, with what can be done about it. */
+function showNotice(kind, values, bad) {
+  const { min_points: low, max_points: high } = state.info;
+  const actions = $("notice-actions"), count = values.length;
+  actions.textContent = "";
+  const offer = (label, act) => {
+    const button = html("button", "quiet", label, actions);
+    button.type = "button";
+    button.addEventListener("click", act);
+  };
+  let text = "";
+  if (kind === "bad") {
+    const one = bad.length === 1;
+    text = notNumbers(bad);
+    if (count) offer("Skip " + (one ? "it" : "them") + (count >= low && count <= high ? " and analyze" : ""), () => keep(values,
+      plural(bad.length, "entry") + " that " + (one ? "was not a number was" : "were not numbers were") + " skipped; the time steps count the values that are left."));
+  } else if (kind === "long") {
+    text = whole.format(count) + " values: " + whole.format(count - high) + " more than this page takes.";
+    offer("Analyze the first " + whole.format(high), () => keep(values.slice(0, high), "These are the first " + whole.format(high) + " of " + whole.format(count) + " values."));
+    offer("Analyze the last " + whole.format(high), () => keep(values.slice(-high), "These are the last " + whole.format(high) + " of " + whole.format(count) + " values; time step 0 is the first of them."));
+  } else if (kind === "short" && count) {
+    text = plural(count, "value") + ": this page needs at least " + low + ".";
+  }
+  $("notice-text").textContent = text;
+  $("notice").hidden = !text;
+}
+
+/* The visitor chose what to do with what cannot be used: the box is rewritten with the values that are kept. */
+function keep(values, note) {
+  markExample(null);
+  state.example = null;
+  state.note = (state.note + " " + note).trim();
+  setValues(values);
+  if (!current().problem) run();
 }
 
 function setValues(values) {
@@ -143,6 +210,7 @@ function markExample(id) {
 
 function forget() {            /* what was entered no longer comes from an example or a file */
   markExample(null);
+  state.example = null;
   state.table = null;
   state.note = "";
   state.tableNote = "";
@@ -178,6 +246,7 @@ async function loadExample(id) {
     const body = await response.json();
     forget();
     markExample(id);
+    state.example = state.info.examples.find((example) => example.id === id) || null;
     setValues(body.values);
     await run();
   } catch (error) { setStatus(error.message, true); }
@@ -247,33 +316,53 @@ async function readFile(file) {
 
 /* ---------- request ---------- */
 
+let asking = 0;      // the number of the latest request: an answer to an earlier one is dropped
+
 async function run() {
-  const { values, problem } = current();
-  if (problem) { setStatus(problem, true); return; }
+  const { values, problem, kind } = current();
+  if (problem) {
+    const choices = (kind === "bad" && values.length > 0) || kind === "long";
+    setStatus(problem + (choices ? " What can be done is under the series." : ""), true);
+    if (choices) $("notice").scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
+  const mine = ++asking;
   const button = $("run");
   button.disabled = true;
   button.classList.add("busy");
   button.textContent = "Analyzing";
   for (const id of ["verdict", "result"]) $(id).classList.add("stale");
-  setStatus(values.length > 2000 ? "A long series can take up to half a minute." : "");
+  const long = values.length > 2000;
+  setStatus(long ? "A long series can take up to half a minute." : "");
+  /* the wait is shown wherever the page is scrolled to, with the seconds that have passed */
+  const started = performance.now();
+  $("toast-text").textContent = "Analyzing " + whole.format(values.length) + " points" + (long ? ", up to half a minute" : "");
+  $("toast-time").textContent = "";
+  const waiting = setTimeout(() => { $("toast").hidden = false; }, 400);
+  const clock = setInterval(() => { $("toast-time").textContent = Math.round((performance.now() - started) / 1000) + " s"; }, 250);
+  const asked = { deseasonalize: $("deseasonalize").checked, example: state.example };
   try {
     const response = await fetch("api/predict", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        values, deseasonalize: $("deseasonalize").checked, gate: choice("gate"),
+        values, deseasonalize: asked.deseasonalize, gate: choice("gate"),
         events: choice("events"), contextual: $("contextual").checked,
       }),
     });
     const body = await response.json().catch(() => ({}));
+    if (mine !== asking) return;
     if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "The request failed (" + response.status + ").");
     const first = !state.result;
     state.values = values;
     state.result = body;
-    state.asked = { deseasonalize: $("deseasonalize").checked };
+    state.asked = asked;
     state.hover = null;
+    state.open = {};
     $("adjusted").checked = false;
     render();
-    setStatus("Done in " + number(body.seconds, 1) + " s.");
+    setStatus(response.headers.get("X-Answer") === "kept"
+      ? "This example was analysed earlier, in " + number(body.seconds, 1) + " s; its answer was kept."
+      : "Done in " + number(body.seconds, 1) + " s.");
     const top = $("verdict");
     top.classList.remove("fresh");
     void top.offsetWidth;
@@ -281,12 +370,17 @@ async function run() {
     if (first || top.getBoundingClientRect().top < 0 || top.getBoundingClientRect().top > window.innerHeight * 0.6)
       top.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
-    setStatus(error.message || "The request failed.", true);
+    if (mine === asking) setStatus(error.message || "The request failed.", true);
   } finally {
-    button.disabled = false;
-    button.classList.remove("busy");
-    button.textContent = "Analyze";
-    for (const id of ["verdict", "result"]) $(id).classList.remove("stale");
+    clearTimeout(waiting);
+    clearInterval(clock);
+    if (mine === asking) {
+      $("toast").hidden = true;
+      button.disabled = false;
+      button.classList.remove("busy");
+      button.textContent = "Analyze";
+      for (const id of ["verdict", "result"]) $(id).classList.remove("stale");
+    }
   }
 }
 
@@ -300,6 +394,37 @@ function step(id, text, mode) {
   node.classList.toggle("decided", mode === "decided");
 }
 
+/* Where the answer and the label of an example part ways: base type, event types, seasonal cycle. The label holds
+   no locations, so these are compared by name. */
+function differences(truth, r, counts) {
+  const notes = [], lower = (name) => (NAMES[name] || name).toLowerCase();
+  const steps = (periods) => listed(periods.map(String)) + " steps";
+  if (truth.base !== r.base)
+    notes.push("Base type: the label says " + lower(truth.base) + ", the detector says " + lower(r.base) + (r.gate_fired ? " (set by the gate)" : "") + ".");
+  const missed = ORDER.filter((name) => truth.events.includes(name) && !counts[name]);
+  const extra = ORDER.filter((name) => counts[name] && !truth.events.includes(name));
+  if (missed.length) notes.push("In the label but not found: " + listed(missed.map(lower)) + ".");
+  if (extra.length) notes.push("Found but not in the label: " + listed(extra.map((name) => plural(counts[name], lower(name)))) + ".");
+  const had = truth.seasonal_periods, got = r.seasonal_periods;
+  if (!state.asked.deseasonalize) {
+    if (had.length) notes.push("The label has a seasonal cycle of " + steps(had) + "; it was not looked for, because the seasonality step is off.");
+  } else {
+    const lost = had.filter((period) => !got.includes(period)), added = got.filter((period) => !had.includes(period));
+    if (lost.length) notes.push("Seasonal cycle in the label but not found: " + steps(lost) + ".");
+    if (added.length) notes.push("Seasonal cycle found but not in the label: " + steps(added) + ".");
+  }
+  return notes;
+}
+
+/* A score panel is drawn in full when an event of its type was found, or when its score comes at least half way to
+   the threshold. Otherwise it is folded to one row that says how high the score went. The visitor can open or fold
+   any panel; that choice lasts until the next result. */
+function isQuiet(name) {
+  const r = state.result, limit = r.thresholds[name];
+  return !r.events.some((event) => event.type === name) && state.peaks[name].value < 0.5 * (limit === null || limit === undefined ? 1 : limit);
+}
+function isOpen(name) { return name in state.open ? state.open[name] : !isQuiet(name); }
+
 function render() {
   const r = state.result;
   $("verdict").hidden = false;
@@ -307,6 +432,13 @@ function render() {
 
   const counts = {};
   for (const event of r.events) counts[event.type] = (counts[event.type] || 0) + 1;
+  state.peaks = {};
+  for (const name of Object.keys(r.probabilities)) {
+    const p = r.probabilities[name];
+    let at = 0;
+    for (let i = 1; i < p.length; i++) if (p[i] > p[at]) at = i;
+    state.peaks[name] = { at, value: p[at] };
+  }
 
   /* The name of the series. On a stationary base a series is named by what it carries: "stationary" alone
      means a stationary base with no event and no seasonal cycle. */
@@ -340,6 +472,17 @@ function render() {
   cycle.textContent = r.seasonal_periods.length ? listed(r.seasonal_periods.map((period) => "every " + period + " steps")).replace("e", "E")
     : state.asked.deseasonalize ? "None found" : "Not looked for: the seasonality step is off";
   cycle.classList.toggle("none", !r.seasonal_periods.length);
+
+  /* an example comes with the label it was generated with: say whether the answer agrees with it */
+  const example = state.asked.example;
+  $("label-row").hidden = !example;
+  if (example) {
+    const notes = differences(example.truth, r, counts), cell = $("label");
+    cell.textContent = "";
+    html("span", "label-name", example.name, cell);
+    html("span", "agreement" + (notes.length ? " differs" : ""), notes.length ? "Detector differs" : "Detector agrees", cell);
+    html("p", "label-note", notes.length ? notes.join(" ") : "Same base type, event types and seasonal cycle as the label.", cell);
+  }
 
   $("base").textContent = NAMES[r.base] || r.base;
   const bars = $("base-bars");
@@ -378,7 +521,22 @@ function render() {
   $("chart-sub").textContent = whole.format(r.length) + " points. Shaded spans are the detected events."
     + (r.seasonal_periods.length ? " " + cycles(r.seasonal_periods, true) + " found and taken out before the networks read the series." : "");
   $("chart-note").textContent = "Each panel is one event type: its score at every time step, from 0 to 1, from " + (SOURCES[r.event_source] || SOURCES.unet)
-    + ". The dashed line is the threshold a score must reach to count as an event. Move the pointer over the chart, or focus it and use the arrow keys, to read the value and the scores at a time step.";
+    + ". The dashed line is the threshold a score must reach to count as an event. A panel whose score stays under half of its threshold is folded to one row; the names above the chart open and fold the panels."
+    + " Move the pointer over the chart, or focus it and use the arrow keys, to read the value and all the scores at a time step.";
+
+  /* one button per event type above the chart: it opens or folds the panel of that type */
+  const chips = $("panel-chips"), types = ORDER.filter((name) => r.probabilities[name]);
+  chips.textContent = "";
+  $("panels").hidden = !types.length;
+  for (const name of types) {
+    const chip = html("button", "chip-toggle c-" + name, null, chips);
+    chip.type = "button";
+    chip.dataset.name = name;
+    html("i", null, null, chip);
+    html("span", null, NAMES[name] || name, chip);
+    chip.addEventListener("click", () => { state.open[name] = !isOpen(name); draw(); });
+  }
+  $("save-events").disabled = !r.events.length;
   $("chart").setAttribute("aria-label", "Line chart of the series with " + plural(r.events.length, "detected event") + ". The events are listed in the table below.");
 
   const body = $("events-table").querySelector("tbody");
@@ -450,16 +608,24 @@ function draw() {
   if (!r) return;
   const series = $("adjusted").checked && r.adjusted ? r.adjusted : state.values;
   const n = series.length;
-  const lanes = ORDER.filter((name) => r.probabilities[name]);
+  const every = ORDER.filter((name) => r.probabilities[name]);
+  const lanes = every.filter(isOpen), folded = every.filter((name) => !isOpen(name));
+  for (const chip of $("panel-chips").children) chip.setAttribute("aria-pressed", String(isOpen(chip.dataset.name)));
+  const all = $("panels-all");
+  all.hidden = !folded.length && !every.some(isQuiet);
+  all.textContent = folded.length ? "Open all" : "Fold the quiet ones";
   const width = Math.max(320, Math.floor(box.clientWidth));
   const margin = { left: 54, right: 12, top: 24, bottom: 36 };
   /* an event type has a panel of its own: a heading line, then the plot of its score */
   const mainHeight = 230, laneHead = 24, laneHeight = 84, laneGap = 26, gap = 44;
   const plotWidth = width - margin.left - margin.right;
+  const narrow = plotWidth < 430;
+  const rowHeight = narrow ? 42 : 26, rowGap = 6;       /* a folded panel: one row under the last time axis */
   const mainBottom = margin.top + mainHeight;
   const lanesTop = mainBottom + gap;
   const bottom = lanes.length ? lanesTop + lanes.length * (laneHead + laneHeight + laneGap) - laneGap : mainBottom;
-  const height = bottom + margin.bottom;
+  const rowsTop = bottom + margin.bottom + 24;
+  const height = folded.length ? rowsTop + folded.length * (rowHeight + rowGap) - rowGap + 6 : bottom + margin.bottom;
   const x = (i) => margin.left + (n > 1 ? (i * plotWidth) / (n - 1) : plotWidth / 2);
   const half = n > 1 ? plotWidth / (n - 1) / 2 : 0;
 
@@ -485,7 +651,7 @@ function draw() {
       svg("text", { class: "tick", x: x(value), y: edge + 17, "text-anchor": "middle" }, root).textContent = whole.format(value);
     }
   }
-  svg("text", { class: "tick", x: width - margin.right, y: height - 3, "text-anchor": "end" }, root).textContent = "time step";
+  svg("text", { class: "tick", x: width - margin.right, y: bottom + margin.bottom - 3, "text-anchor": "end" }, root).textContent = "time step";
 
   /* detected events: a span over the series, a solid marker at its top, a dot on a point anomaly */
   const spans = r.events.map((event) => {
@@ -548,13 +714,31 @@ function draw() {
     marks.push({ p, scale, dot: svg("circle", { class: "lane-dot", r: 4, visibility: "hidden" }, group) });
   });
 
+  /* the folded panels: the name of the type and how high its score went */
+  if (folded.length) {
+    svg("text", { class: "tick quiet-head", x: margin.left, y: rowsTop - 9 }, root).textContent =
+      narrow || !folded.every(isQuiet) ? "Folded panels. Choose a row to open it." : "Folded panels: the score stays under half of the threshold. Choose a row to open it.";
+    folded.forEach((name, k) => {
+      const top = rowsTop + k * (rowHeight + rowGap), found = state.peaks[name], limit = r.thresholds[name];
+      const group = svg("g", { class: "quiet-row c-" + name }, root);
+      svg("rect", { class: "lane-bg", x: margin.left, y: top, width: plotWidth, height: rowHeight, rx: 6 }, group);
+      svg("rect", { class: "swatch", x: margin.left + 10, y: top + 8, width: 10, height: 10, rx: 3 }, group);
+      svg("text", { class: "quiet-name", x: margin.left + 27, y: top + 17 }, group).textContent = NAMES[name] || name;
+      const note = "highest score " + found.value.toFixed(2) + " at step " + whole.format(found.at)
+        + (limit === null || limit === undefined ? "" : " · threshold " + limit.toFixed(2));
+      svg("text", narrow ? { class: "lane-note", x: margin.left + 27, y: top + 33 }
+        : { class: "lane-note", x: width - margin.right - 10, y: top + 17, "text-anchor": "end" }, group).textContent = note;
+      group.addEventListener("click", () => { state.open[name] = true; draw(); });
+    });
+  }
+
   /* hover layer */
   const cross = svg("line", { class: "cross", y1: margin.top, y2: bottom, visibility: "hidden" }, root);
   const cursor = svg("circle", { class: "cursor", r: 4, visibility: "hidden" }, root);
   const hit = svg("rect", { class: "hit", x: margin.left - half, y: margin.top, width: plotWidth + 2 * half, height: bottom - margin.top }, root);
   const tip = html("div", "tooltip", null, box);
   tip.hidden = true;
-  view = { n, x, y, series, lanes, marks, width, margin, plotWidth, cross, cursor, tip, root };
+  view = { n, x, y, series, every, marks, width, height, margin, plotWidth, cross, cursor, tip, root };
   hit.addEventListener("pointermove", (event) => {
     const frame = root.getBoundingClientRect();
     const position = ((event.clientX - frame.left) / frame.width) * width;
@@ -567,7 +751,7 @@ function draw() {
 /* Show the crosshair and the readout at time step i; null hides them. */
 function point(i) {
   if (!view) return;
-  const { n, x, y, series, lanes, marks, width, cross, cursor, tip, root } = view;
+  const { n, x, y, series, every, marks, width, cross, cursor, tip, root } = view;
   const r = state.result;
   if (i === null || !Number.isFinite(i)) {
     state.hover = null;
@@ -589,7 +773,7 @@ function point(i) {
   html("i", "key", null, value);
   html("strong", null, number(series[i], 4), value);
   html("span", null, "value", value);
-  for (const name of lanes) {
+  for (const name of every) {            /* every type, also those whose panel is folded */
     const inside = r.events.find((event) => event.type === name && event.start <= i && i < event.end);
     const row = html("div", "tip-row c-" + name + (inside ? " inside" : ""), null, tip);
     html("i", "key", null, row);
@@ -606,14 +790,166 @@ function point(i) {
 
 /* ---------- wiring ---------- */
 
-function download() {
-  if (!state.result) return;
-  const blob = new Blob([JSON.stringify({ values: state.values, result: state.result })], { type: "application/json" });
+function save(name, blob) {
   const link = html("a", null, null, document.body);
   link.href = URL.createObjectURL(blob);
-  link.download = "ts-detection-result.json";
+  link.download = name;
   link.click();
   setTimeout(() => { URL.revokeObjectURL(link.href); link.remove(); }, 1000);
+}
+function table(rows) { return new Blob([rows.map((row) => row.join(",")).join("\r\n") + "\r\n"], { type: "text/csv" }); }
+
+function download() {
+  if (!state.result) return;
+  save("ts-detection-result.json", new Blob([JSON.stringify({ values: state.values, result: state.result })], { type: "application/json" }));
+}
+
+/* The events as a table: one row per event, the columns of the table on the page. */
+function saveEvents() {
+  const r = state.result;
+  if (!r) return;
+  save("ts-detection-events.csv", table([["type", "start", "end", "location", "score"],
+    ...r.events.map((event) => [event.type, event.start, event.end, event.location, event.score])]));
+}
+
+/* What the chart shows as a table: one row per time step, the value and the score of every event type. */
+function saveScores() {
+  const r = state.result;
+  if (!r) return;
+  const types = ORDER.filter((name) => r.probabilities[name]);
+  const rows = [["time_step", "value", ...(r.adjusted ? ["after_seasonality_step"] : []), ...types]];
+  state.values.forEach((value, i) => rows.push([i, value, ...(r.adjusted ? [r.adjusted[i]] : []), ...types.map((name) => r.probabilities[name][i])]));
+  save("ts-detection-scores.csv", table(rows));
+}
+
+/* The chart as a picture. The drawing is copied with its colours written into it, because a picture does not see
+   the style sheet of the page; a line with the name of the series and one with the settings are added. The picture
+   is always the light one, for a document or a slide, also when the page is shown dark. */
+const PAINT = ["fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "opacity", "font-family", "font-size", "font-weight"];
+function saveChart() {
+  const r = state.result;
+  if (!r || !view) return;
+  point(null);
+  const paper = document.querySelector(".viz-root");
+  const live = view.root, copy = live.cloneNode(true);
+  const pad = 20, head = 50, foot = 34, width = view.width + 2 * pad, height = head + view.height + foot;
+  const out = svg("svg", { viewBox: "0 0 " + width + " " + height, width, height });
+  paper.classList.add("paper");                 /* the light colours, for as long as they are read */
+  try {
+    const from = live.querySelectorAll("*"), to = copy.querySelectorAll("*");
+    from.forEach((node, k) => {
+      if (["hit", "cross", "cursor", "lane-dot"].some((name) => node.classList.contains(name))) { to[k].setAttribute("data-drop", ""); return; }
+      const style = getComputedStyle(node);
+      for (const name of PAINT) to[k].setAttribute(name, style.getPropertyValue(name));
+      to[k].removeAttribute("class");
+    });
+    for (const node of copy.querySelectorAll("[data-drop]")) node.remove();
+
+    const page = getComputedStyle($("chart")), colour = (name) => page.getPropertyValue(name).trim();
+    const text = (content, attributes) => {
+      svg("text", Object.assign({ "font-family": page.getPropertyValue("font-family"), "font-size": 12, fill: colour("--text-secondary") }, attributes), out).textContent = content;
+    };
+    svg("rect", { width, height, fill: colour("--surface-1") }, out);
+    text(r.name, { x: pad, y: 30, "font-size": 17, "font-weight": 650, fill: colour("--text-primary") });
+    text(whole.format(r.length) + " points" + ($("adjusted").checked && r.adjusted ? ", after the seasonality step" : ""), { x: width - pad, y: 30, "text-anchor": "end" });
+    const body = svg("g", { transform: "translate(" + pad + "," + head + ")" }, out);
+    while (copy.firstChild) body.appendChild(copy.firstChild);
+    const gate = r.gate_threshold === null ? "gate off" : "gate threshold " + number(r.gate_threshold, 2);
+    text("ts-detection" + (state.info.version ? " " + state.info.version : "") + " · events from " + (SOURCES[r.event_source] || SOURCES.unet) + " · " + gate
+      + (state.asked.deseasonalize ? "" : " · seasonality step off"), { x: pad, y: height - 13, "font-size": 11 });
+  } finally { paper.classList.remove("paper"); }
+
+  const source = new XMLSerializer().serializeToString(out);
+  const asDrawing = () => save("ts-detection-chart.svg", new Blob([source], { type: "image/svg+xml" }));
+  const image = new Image();
+  image.onload = () => {
+    try {
+      const canvas = document.createElement("canvas"), scale = 2;
+      canvas.width = width * scale;
+      canvas.height = height * scale;
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((blob) => (blob ? save("ts-detection-chart.png", blob) : asDrawing()), "image/png");
+    } catch (error) { asDrawing(); }             /* a browser that will not turn the drawing into a PNG gives the SVG */
+  };
+  image.onerror = asDrawing;
+  image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(source);
+}
+
+/* The code that asks the package the same question, with the settings as they stand on the page. */
+function showCode() {
+  const events = choice("events"), gate = choice("gate"), options = [];
+  if (events === "cnn_bilstm") options.push('events="cnn_bilstm"');
+  if (gate === "balanced") options.push('gate_threshold="balanced"');
+  if (gate === "off") options.push("gate_threshold=None");
+  if ($("contextual").checked) options.push("contextual=True");
+  if (!$("deseasonalize").checked) options.push("deseasonalize=False");
+  $("install-code").textContent = events === "cnn_bilstm" || $("contextual").checked ? 'pip install "tsdetect[event-models]"' : "pip install tsdetect";
+  $("python-code").textContent = [
+    "import numpy as np",
+    "from tsdetect import Detector",
+    "",
+    'x = np.loadtxt("series.csv")          # your series, one value per line',
+    "result = Detector().predict(" + ["x", ...options].join(", ") + ")",
+    "",
+    "print(result.base, result.seasonal_periods, result.stationary)",
+    "for event in result.events:",
+    "    print(event.type, event.start, event.end, event.score)",
+  ].join("\n");
+}
+
+/* The drawings of "What the names mean". They are made here from fixed seeds; they are not output of the detector. */
+const SKETCHES = ["stationary", "deterministic_trend", "stochastic_trend", "volatility", "point_anomaly", "collective_anomaly",
+  "mean_shift", "variance_shift", "trend_shift", "contextual_anomaly", "seasonal_cycle"];
+function sketchOf(kind) {
+  let a = (101 + 37 * SKETCHES.indexOf(kind)) >>> 0;
+  const uniform = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const z = () => Math.sqrt(-2 * Math.log(1 - uniform())) * Math.cos(2 * Math.PI * uniform());
+  const n = 120, x = [];
+  let level = 0, mark = null;
+  for (let i = 0; i < n; i++) { level = 0.5 * level + z(); x.push(level); }            /* a stationary series to start from */
+  const each = (change) => { for (let i = 0; i < n; i++) x[i] = change(x[i], i); };
+  if (kind === "deterministic_trend") each((v, i) => v + 0.09 * i);
+  else if (kind === "stochastic_trend") { let walk = 0; each(() => (walk += z())); }
+  else if (kind === "volatility") each((v, i) => (0.3 + 2.1 * Math.exp(-(((i - 36) / 9) ** 2)) + 1.6 * Math.exp(-(((i - 92) / 7) ** 2))) * z());
+  else if (kind === "point_anomaly") { x[78] += 7; mark = [77, 79]; }
+  else if (kind === "collective_anomaly") { each((v, i) => (i >= 58 && i <= 75 ? 3.6 + 0.3 * v : v)); mark = [58, 75]; }
+  else if (kind === "mean_shift") { each((v, i) => (i >= 70 ? v + 4.4 : v)); mark = [67, 72]; }
+  else if (kind === "variance_shift") { each((v, i) => (i >= 66 ? 3.6 * v : v)); mark = [63, 68]; }
+  else if (kind === "trend_shift") { each((v, i) => 0.6 * v + (i >= 62 ? 0.16 * (i - 62) : 0)); mark = [59, 64]; }
+  else if (kind === "contextual_anomaly") { each((v, i) => 2.2 * Math.sin((2 * Math.PI * i) / 24) + 0.28 * v); x[66] = 1.5; mark = [65, 67]; }
+  else if (kind === "seasonal_cycle") each((v, i) => 1.8 * Math.sin((2 * Math.PI * i) / 12) + 0.4 * v);
+  return { values: x, mark };
+}
+function sketches() {
+  for (const node of document.querySelectorAll("svg[data-sketch]")) {
+    const { values, mark } = sketchOf(node.dataset.sketch);
+    const box = node.viewBox.baseVal, pad = 4, n = values.length;
+    const low = Math.min(...values), high = Math.max(...values);
+    const x = (i) => pad + (i * (box.width - 2 * pad)) / (n - 1);
+    const y = (value) => box.height - pad - ((value - low) / (high - low)) * (box.height - 2 * pad);
+    node.textContent = "";
+    if (mark) svg("rect", { class: "band", x: x(mark[0] - 0.5), y: 0, width: x(mark[1] + 0.5) - x(mark[0] - 0.5), height: box.height }, node);
+    svg("path", { class: "spark-line", d: "M" + values.map((value, i) => x(i).toFixed(1) + "," + y(value).toFixed(1)).join("L") }, node);
+  }
+}
+
+function copyButtons() {
+  for (const button of document.querySelectorAll("button[data-copy]")) {
+    button.addEventListener("click", async () => {
+      const node = $(button.dataset.copy);
+      try {
+        await navigator.clipboard.writeText(node.textContent);
+        button.textContent = "Copied";
+      } catch (error) {                          /* no clipboard here: the text is selected, ready to be copied by hand */
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+        button.textContent = "Selected";
+      }
+      setTimeout(() => { button.textContent = "Copy"; }, 1600);
+    });
+  }
 }
 
 async function start() {
@@ -622,7 +958,18 @@ async function start() {
   $("column").addEventListener("change", (event) => { if (state.table) { useColumn(Number(event.target.value)); run(); } });
   $("run").addEventListener("click", run);
   $("download").addEventListener("click", download);
+  $("save-events").addEventListener("click", saveEvents);
+  $("save-scores").addEventListener("click", saveScores);
+  $("save-chart").addEventListener("click", saveChart);
   $("adjusted").addEventListener("change", draw);
+  $("panels-all").addEventListener("click", () => {
+    const types = ORDER.filter((name) => state.result.probabilities[name]);
+    state.open = types.some((name) => !isOpen(name)) ? Object.fromEntries(types.map((name) => [name, true])) : {};
+    draw();
+  });
+  for (const input of document.querySelectorAll('input[name="events"], input[name="gate"], #deseasonalize, #contextual')) input.addEventListener("change", showCode);
+  copyButtons();
+  sketches();
 
   const drop = $("drop");
   for (const name of ["dragenter", "dragover"]) drop.addEventListener(name, (event) => { event.preventDefault(); drop.classList.add("over"); });
@@ -661,6 +1008,7 @@ async function start() {
   for (const name of ["events", "gate"]) if (query.get(name)) choose(name, query.get(name));
   if (query.get("contextual") === "1") $("contextual").checked = true;
   if (query.get("seasonality") === "0") $("deseasonalize").checked = false;
+  showCode();
   const asked = query.get("example");
   if (asked !== null && /^\d+$/.test(asked) && Number(asked) >= 1 && Number(asked) <= examples.length) {
     await loadExample(Number(asked) - 1);
