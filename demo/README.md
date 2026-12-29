@@ -34,4 +34,6 @@ One series is analysed at a time, in one process. A series of 500 points takes a
 
 **Input.** Numbers written as `1.234,5` or `1,234.5` are read as such when every entry fits, and the page says how it read them. Entries that are not numbers can be skipped, and of a series longer than the limit the first or the last part can be analysed.
 
+**Waiting.** Series are analysed in the order they came. The page sends a ticket with a series (header `X-Ticket`); with it `/api/progress/<ticket>` says how many series are ahead or which step the detector is at, and `/api/stop/<ticket>` takes the series out of the line or ends its work at the next step. The page shows this while it waits, with a Stop button.
+
 A link can carry the choices: `?example=2&events=cnn_bilstm&gate=balanced&contextual=1&seasonality=0&at=385`.

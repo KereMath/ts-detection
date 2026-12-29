@@ -29,12 +29,15 @@
       <span>ts-detection</span>
       <span class="chip" id="version" hidden></span>
     </a>
-    <nav class="links" aria-label="Project">
-      <a href="https://github.com/KereMath/ts-detection">GitHub</a>
-      <a href="https://pypi.org/project/tsdetect/">PyPI</a>
-      <a href="https://huggingface.co/keremath/ts-detection">Hugging Face</a>
-      <a href="https://doi.org/10.5281/zenodo.25627752">Data</a>
-    </nav>
+    <details class="menu" id="menu" open>
+      <summary>Links</summary>
+      <nav class="links" aria-label="Project">
+        <a href="https://github.com/KereMath/ts-detection">GitHub</a>
+        <a href="https://pypi.org/project/tsdetect/">PyPI</a>
+        <a href="https://huggingface.co/keremath/ts-detection">Hugging Face</a>
+        <a href="https://doi.org/10.5281/zenodo.25627752">Data</a>
+      </nav>
+    </details>
   </div></header>
 
   <main>
@@ -58,7 +61,6 @@
 
     <section class="card" aria-labelledby="series-title">
       <header class="card-head">
-        <span class="no" aria-hidden="true">1</span>
         <h2 id="series-title">Series</h2>
         <p class="sub"><span id="limits">50 to 10,000</span> values, any scale.</p>
       </header>
@@ -98,23 +100,30 @@
         <p id="notice-text"></p>
         <div class="notice-actions" id="notice-actions"></div>
       </div>
+
+      <div class="actions">
+        <button type="button" id="run" class="primary">Analyze</button>
+        <button type="button" id="stop" class="quiet" hidden>Stop</button>
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+      </div>
     </section>
 
     <section class="card" aria-labelledby="settings-title">
       <header class="card-head">
-        <span class="no" aria-hidden="true">2</span>
-        <h2 id="settings-title">Settings</h2>
+        <h2 id="settings-title">Options</h2>
         <p class="sub">As they stand, they are the released system.</p>
+        <button type="button" class="link-button push" id="explain" aria-expanded="false" aria-controls="options">What these do</button>
       </header>
 
-      <div class="options">
+      <div class="options brief" id="options">
         <fieldset class="option">
           <legend>Events from</legend>
           <div class="segmented">
             <label><input type="radio" name="events" value="unet" checked><span>U-Net segmentation network (default)</span></label>
             <label><input type="radio" name="events" value="cnn_bilstm"><span>CNN–BiLSTM models</span></label>
           </div>
-          <p class="hint">The networks that look for the five event types. The seasonality step, the stationarity gate and the base type stay the same for both. The CNN–BiLSTM models read the series as given, before the seasonality step.</p>
+          <p class="hint short">Which networks look for the five event types.</p>
+          <p class="hint full">The networks that look for the five event types. The seasonality step, the stationarity gate and the base type stay the same for both. The CNN–BiLSTM models read the series as given, before the seasonality step.</p>
         </fieldset>
 
         <fieldset class="option">
@@ -124,23 +133,26 @@
             <label><input type="radio" name="gate" value="balanced"><span>Balanced <small>0.48</small></span></label>
             <label><input type="radio" name="gate" value="off"><span>Off</span></label>
           </div>
-          <p class="hint">A separate classifier that scores one question: is the series stationary and event-free? At or above the threshold the answer is “stationary, no events”, whichever networks look for the events. Default suits general use, Balanced when only the stationarity answer matters.</p>
+          <p class="hint short">A classifier that can answer “stationary, no events” by itself; the number is its threshold.</p>
+          <p class="hint full">A separate classifier that scores one question: is the series stationary and event-free? At or above the threshold the answer is “stationary, no events”, whichever networks look for the events. Default suits general use, Balanced when only the stationarity answer matters.</p>
         </fieldset>
 
         <div class="option">
           <label class="switch"><input type="checkbox" id="deseasonalize" checked><span class="track" aria-hidden="true"></span><span>Seasonality step</span></label>
-          <p class="hint">Takes a repeating cycle (7, 12, 24 or 52 steps long) out of the series before the networks read it, so that a regular wave is not mistaken for events. A series with a cycle is reported as not stationary. Switched off, the networks read the series as it is.</p>
+          <p class="hint short">Takes a repeating cycle out of the series before the networks read it. Most of the wait is this step.</p>
+          <p class="hint full">Takes a repeating cycle (7, 12, 24 or 52 steps long) out of the series before the networks read it, so that a regular wave is not mistaken for events. A series with a cycle is reported as not stationary. Switched off, the networks read the series as it is. For a long series this step is most of the wait: it fits a model for every cycle length it considers.</p>
         </div>
 
         <div class="option">
           <label class="switch"><input type="checkbox" id="contextual"><span class="track" aria-hidden="true"></span><span>Contextual anomalies</span></label>
-          <p class="hint">Adds a sixth event type, found by a CNN–BiLSTM model: values that are unusual only in their context, such as their place in a cycle. The gate does not remove these.</p>
+          <p class="hint short">A sixth event type, found by a CNN–BiLSTM model.</p>
+          <p class="hint full">Adds a sixth event type, found by a CNN–BiLSTM model: values that are unusual only in their context, such as their place in a cycle. The gate does not remove these.</p>
         </div>
       </div>
 
-      <div class="actions">
-        <button type="button" id="run" class="primary">Analyze</button>
-        <p class="status" id="status" role="status" aria-live="polite"></p>
+      <div class="again" id="again" hidden>
+        <p>The result below was made with other options.</p>
+        <button type="button" id="run-again" class="quiet">Analyze again</button>
       </div>
     </section>
 
@@ -309,7 +321,12 @@
     <p>A series you bring is processed in memory and is not stored. The answers of the ten example series are kept, so they come at once. The networks were trained on synthetic data.</p>
   </footer>
 
-  <div class="toast" id="toast" aria-hidden="true" hidden><span class="toast-spin"></span><span id="toast-text"></span><span class="toast-time" id="toast-time"></span></div>
+  <div class="toast" id="toast" hidden>
+    <span class="toast-spin" aria-hidden="true"></span>
+    <span class="toast-words" aria-hidden="true"><span id="toast-text"></span><span class="toast-sub" id="toast-sub"></span></span>
+    <span class="toast-time" id="toast-time" aria-hidden="true"></span>
+    <button type="button" id="toast-stop">Stop</button>
+  </div>
 </div>
 <script src="static/app.js" defer></script>
 </body>

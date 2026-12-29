@@ -317,6 +317,59 @@ async function readFile(file) {
 /* ---------- request ---------- */
 
 let asking = 0;      // the number of the latest request: an answer to an earlier one is dropped
+let live = null;     // the request that is on its way: its ticket for the server, and the handle that ends it
+
+function chosen() {
+  return { deseasonalize: $("deseasonalize").checked, gate: choice("gate"), events: choice("events"), contextual: $("contextual").checked };
+}
+
+/* A name for one request that nobody else can guess: with it the page asks where its series stands and can give it up. */
+function ticket() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/* What the server says about a series on its way, in words: its place in the line or the step it is at. The steps
+   are the ones the detector takes for the options that were sent, in the order it takes them. */
+function standing(where, asked) {
+  if (where.stage === "waiting") {
+    return { main: "Waiting in line", sub: where.ahead > 0 ? where.ahead + " series ahead of yours" : "Yours is next" };
+  }
+  if (where.stage === "starting") return { main: "Loading the networks", sub: "" };
+  const plan = [];
+  if (asked.deseasonalize) plan.push("seasonality");
+  plan.push("networks", "gate");
+  if (asked.events === "cnn_bilstm") plan.push("event_models");
+  if (asked.contextual) plan.push("contextual");
+  const at = plan.indexOf(where.stage);
+  if (at < 0) return null;
+  const part = where.part ? " " + where.part[0] + " of " + where.part[1] : "";
+  const words = {
+    seasonality: "Seasonality step", networks: "U-Net" + part, gate: "Stationarity gate",
+    event_models: "CNN–BiLSTM model" + part, contextual: "Contextual anomalies",
+  };
+  return {
+    main: "Step " + (at + 1) + " of " + plan.length + ": " + words[where.stage],
+    sub: where.stage === "seasonality" ? "Looking for a repeating cycle; most of the wait is here" : "",
+  };
+}
+
+/* The visitor gives the series up: the request ends here, and the server is told so that the next series can go. */
+function stop() {
+  const here = live;
+  if (!here) return;
+  here.stopped = true;
+  here.controller.abort();
+  fetch("api/stop/" + here.ticket, { method: "POST", keepalive: true }).catch(() => {});
+}
+
+/* The options were changed after the result was made: said where they are, with a way to run again. */
+function showAgain() {
+  const now = chosen(), was = state.asked;
+  $("again").hidden = !state.result || !was || Object.keys(now).every((name) => now[name] === was[name]);
+}
 
 async function run() {
   const { values, problem, kind } = current();
@@ -326,28 +379,45 @@ async function run() {
     if (choices) $("notice").scrollIntoView({ behavior: "smooth", block: "center" });
     return;
   }
+  if (live) { const old = live; live = null; old.stopped = true; old.controller.abort(); fetch("api/stop/" + old.ticket, { method: "POST", keepalive: true }).catch(() => {}); }
   const mine = ++asking;
+  const here = live = { ticket: ticket(), controller: new AbortController(), stopped: false };
   const button = $("run");
   button.disabled = true;
   button.classList.add("busy");
   button.textContent = "Analyzing";
+  $("stop").hidden = false;
   for (const id of ["verdict", "result"]) $(id).classList.add("stale");
   const long = values.length > 2000;
   setStatus(long ? "A long series can take up to half a minute." : "");
-  /* the wait is shown wherever the page is scrolled to, with the seconds that have passed */
+  /* the wait is shown wherever the page is scrolled to: the step, the seconds that have passed, and a way out */
   const started = performance.now();
-  $("toast-text").textContent = "Analyzing " + whole.format(values.length) + " points" + (long ? ", up to half a minute" : "");
+  const points = whole.format(values.length) + " points";
+  $("toast-text").textContent = "Analyzing " + points;
+  $("toast-sub").textContent = long ? "Up to half a minute" : "";
   $("toast-time").textContent = "";
   const waiting = setTimeout(() => { $("toast").hidden = false; }, 400);
   const clock = setInterval(() => { $("toast-time").textContent = Math.round((performance.now() - started) / 1000) + " s"; }, 250);
-  const asked = { deseasonalize: $("deseasonalize").checked, example: state.example };
+  const asked = Object.assign(chosen(), { example: state.example });
+  let looking = false, said = "";
+  const watch = setInterval(async () => {
+    if (looking || live !== here) return;
+    looking = true;
+    try {
+      const response = await fetch("api/progress/" + here.ticket);
+      const words = response.ok ? standing(await response.json(), asked) : null;
+      if (words && live === here) {
+        $("toast-text").textContent = words.main;
+        $("toast-sub").textContent = words.sub || points;
+        if (words.main !== said) { said = words.main; setStatus(words.main + "." + (words.sub ? " " + words.sub + "." : "")); }
+      }
+    } catch (error) { /* the answer itself says what went wrong */ }
+    looking = false;
+  }, 600);
   try {
     const response = await fetch("api/predict", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        values, deseasonalize: asked.deseasonalize, gate: choice("gate"),
-        events: choice("events"), contextual: $("contextual").checked,
-      }),
+      method: "POST", headers: { "Content-Type": "application/json", "X-Ticket": here.ticket }, signal: here.controller.signal,
+      body: JSON.stringify({ values, deseasonalize: asked.deseasonalize, gate: asked.gate, events: asked.events, contextual: asked.contextual }),
     });
     const body = await response.json().catch(() => ({}));
     if (mine !== asking) return;
@@ -360,6 +430,7 @@ async function run() {
     state.open = {};
     $("adjusted").checked = false;
     render();
+    showAgain();
     setStatus(response.headers.get("X-Answer") === "kept"
       ? "This example was analysed earlier, in " + number(body.seconds, 1) + " s; its answer was kept."
       : "Done in " + number(body.seconds, 1) + " s.");
@@ -370,12 +441,18 @@ async function run() {
     if (first || top.getBoundingClientRect().top < 0 || top.getBoundingClientRect().top > window.innerHeight * 0.6)
       top.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
-    if (mine === asking) setStatus(error.message || "The request failed.", true);
+    if (mine === asking) {
+      if (here.stopped) setStatus("Stopped: the series was not analysed.");
+      else setStatus(error.message || "The request failed.", true);
+    }
   } finally {
     clearTimeout(waiting);
     clearInterval(clock);
+    clearInterval(watch);
+    if (live === here) live = null;
     if (mine === asking) {
       $("toast").hidden = true;
+      $("stop").hidden = true;
       button.disabled = false;
       button.classList.remove("busy");
       button.textContent = "Analyze";
@@ -957,6 +1034,22 @@ async function start() {
   $("file").addEventListener("change", (event) => { readFile(event.target.files[0]); event.target.value = ""; });
   $("column").addEventListener("change", (event) => { if (state.table) { useColumn(Number(event.target.value)); run(); } });
   $("run").addEventListener("click", run);
+  $("run-again").addEventListener("click", run);
+  $("stop").addEventListener("click", stop);
+  $("toast-stop").addEventListener("click", stop);
+  window.addEventListener("pagehide", () => { if (live) navigator.sendBeacon("api/stop/" + live.ticket); });
+  $("explain").addEventListener("click", () => {
+    const brief = $("options").classList.toggle("brief");
+    $("explain").setAttribute("aria-expanded", String(!brief));
+    $("explain").textContent = brief ? "What these do" : "Show less";
+  });
+  /* on a narrow screen the links at the top are a menu that opens on demand */
+  const menu = $("menu"), wide = window.matchMedia("(min-width: 761px)");
+  const fit = () => { menu.open = wide.matches; };
+  wide.addEventListener("change", fit);
+  fit();
+  document.addEventListener("click", (event) => { if (!wide.matches && menu.open && !menu.contains(event.target)) menu.open = false; });
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !wide.matches) menu.open = false; });
   $("download").addEventListener("click", download);
   $("save-events").addEventListener("click", saveEvents);
   $("save-scores").addEventListener("click", saveScores);
@@ -967,7 +1060,7 @@ async function start() {
     state.open = types.some((name) => !isOpen(name)) ? Object.fromEntries(types.map((name) => [name, true])) : {};
     draw();
   });
-  for (const input of document.querySelectorAll('input[name="events"], input[name="gate"], #deseasonalize, #contextual')) input.addEventListener("change", showCode);
+  for (const input of document.querySelectorAll('input[name="events"], input[name="gate"], #deseasonalize, #contextual')) input.addEventListener("change", () => { showCode(); showAgain(); });
   copyButtons();
   sketches();
 

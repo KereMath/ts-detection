@@ -15,7 +15,9 @@ Settings (environment variables):
                                 preview, and a visit to the same name without "www." is sent there
     TSDETECT_DEMO_WARM          "0": the answers of the example series are not computed when the page starts
 
-One series is analysed at a time. The series are processed in memory; they are not stored and not logged.
+One series is analysed at a time, the others wait in the order they came. A page that sends a ticket with its
+series (header X-Ticket) can ask where the series stands (/api/progress/<ticket>) and can give it up
+(/api/stop/<ticket>). The series are processed in memory; they are not stored and not logged.
 The answers of the ten example series are kept, so an example is computed once; a visitor's own series never is.
 Text files are read in the browser. Excel, Parquet and NumPy files are read by read_file.py in a process of its own.
 """
@@ -72,38 +74,154 @@ def setting(name, default):
     return int(os.environ.get("TSDETECT_DEMO_" + name, default))
 
 
+class Stopped(Exception):
+    """The visitor gave the series up; the work on it ends at the next step."""
+
+
+class Job:
+    """One series on its way through the networks: where it stands, for the page that waits for it."""
+
+    def __init__(self):
+        self.stage = "waiting"
+        self.part = None
+        self.stopped = False
+
+
+class Told(list):
+    """Networks that are run one after another; `tell` hears which one is next."""
+
+    def __init__(self, items, tell):
+        super().__init__(items)
+        self.tell = tell
+
+    def __iter__(self):
+        for k, item in enumerate(super().__iter__(), 1):
+            self.tell(k, len(self))
+            yield item
+
+
+class Watched(tsdetect.Detector):
+    """The detector, saying which step it has reached: the page shows the step, and a series that was given up
+    stops there instead of holding the others back. The answers are those of `tsdetect.Detector`."""
+
+    def __init__(self, tell, **options):
+        super().__init__(**options)
+        self.tell = tell
+        self.unets = Told(self.unets, lambda k, n: tell("networks", (k, n)))
+        self.gates = Told(self.gates, lambda k, n: tell("gate"))
+
+    def deseasonalize(self, x, candidate_periods=None):
+        self.tell("seasonality")
+        return super().deseasonalize(x, candidate_periods)
+
+    def event_models(self, names, x):
+        out = {}
+        for k, name in enumerate(names, 1):
+            self.tell(*(("contextual",) if name == CONTEXTUAL else ("event_models", (k, len(names)))))
+            out.update(super().event_models((name,), x))
+        return out
+
+
+def watch_fits(tell):
+    """The seasonality step fits one model after another, and that is most of the wait for a long series. `tell`
+    is called before every fit, so a series that was given up does not go through the rest of them."""
+    from tsdetect import seasonality
+    inner = seasonality._fit_arma_candidate
+    if getattr(inner, "watched", False):
+        return
+
+    def fit(*arguments, **named):
+        tell("seasonality")
+        return inner(*arguments, **named)
+
+    fit.watched = True
+    seasonality._fit_arma_candidate = fit
+
+
 class Models:
-    """The detector, loaded once, and the lock that lets one series through at a time."""
+    """The detector, loaded once, and the line that lets one series through at a time, in the order they came."""
 
     def __init__(self):
         self.detector = None
         self.loading = threading.Lock()
-        self.running = threading.Lock()
-        self.waiting = 0
-        self.counter = threading.Lock()
+        self.turn = threading.Condition()
+        self.line = []                # the jobs that wait, the next one first
+        self.busy = None              # the job whose series is being read
+        self.jobs = {}                # ticket -> job, for the page that asks where its series stands
 
     def get(self):
         with self.loading:
             if self.detector is None:
                 import torch
                 torch.set_num_threads(setting("THREADS", 4))
-                self.detector = tsdetect.Detector(device=os.environ.get("TSDETECT_DEMO_DEVICE", "cpu"))
+                self.detector = Watched(self.reach, device=os.environ.get("TSDETECT_DEMO_DEVICE", "cpu"))
+                watch_fits(self.reach)
             return self.detector
 
-    def predict(self, values, **options):
-        with self.counter:
-            if self.waiting >= setting("WAITING", 4) + 1:
+    def reach(self, stage, part=None):
+        """The detector is at a new step: noted for the page; a series that was given up ends here."""
+        job = self.busy
+        if job is None:
+            return
+        if job.stopped:
+            raise Stopped()
+        job.stage, job.part = stage, part
+
+    def where(self, ticket):
+        """Where the series of a ticket stands: its step, or how many series are ahead of it."""
+        with self.turn:
+            job = self.jobs.get(ticket)
+            if job is None:
+                return {"stage": "unknown"}
+            out = {"stage": job.stage}
+            if job in self.line:
+                out["ahead"] = self.line.index(job) + (self.busy is not None)
+            if job.part:
+                out["part"] = list(job.part)
+            return out
+
+    def stop(self, ticket):
+        with self.turn:
+            job = self.jobs.get(ticket)
+            if job is not None:
+                job.stopped = True
+                self.turn.notify_all()
+
+    def predict(self, values, ticket=None, **options):
+        job = Job()
+        with self.turn:
+            if len(self.line) >= setting("WAITING", 4):
                 raise HTTPException(503, "The demo is busy. Try again in a moment.")
-            self.waiting += 1
+            self.line.append(job)
+            if ticket:
+                self.jobs[ticket] = job
         try:
-            detector = self.get()
-            with self.running:
+            with self.turn:
+                while self.busy is not None or self.line[0] is not job:
+                    if job.stopped:
+                        raise Stopped()
+                    self.turn.wait(1.0)
+                if job.stopped:
+                    raise Stopped()
+                self.line.remove(job)
+                self.busy = job
+            try:
+                job.stage = "starting"
+                detector = self.get()
                 started = time.perf_counter()
                 result = detector.predict(values, **options)
                 return detector, result, time.perf_counter() - started
+            finally:
+                with self.turn:
+                    self.busy = None
+                    self.turn.notify_all()
         finally:
-            with self.counter:
-                self.waiting -= 1
+            with self.turn:
+                if job in self.line:
+                    self.line.remove(job)
+                    self.turn.notify_all()
+                if ticket and self.jobs.get(ticket) is job:
+                    del self.jobs[ticket]
 
 
 class Limiter:
@@ -113,8 +231,8 @@ class Limiter:
         self.seen = {}
         self.lock = threading.Lock()
 
-    def check(self, client):
-        rate, now = setting("RATE", 30), time.monotonic()
+    def check(self, client, rate=None):
+        rate, now = rate or setting("RATE", 30), time.monotonic()
         with self.lock:
             if len(self.seen) > 10_000:
                 self.seen = {key: times for key, times in self.seen.items() if times and now - times[-1] < 60}
@@ -148,6 +266,8 @@ class Answers:
 
 MODELS = Models()
 LIMITER = Limiter()
+WATCHERS = Limiter()          # the questions of a page that waits for its series: small, and counted apart
+TICKET = re.compile(r"[A-Za-z0-9-]{16,64}")
 ANSWERS = Answers()
 
 
@@ -258,7 +378,7 @@ def describe(detector, result, values, query, seconds):
     return out
 
 
-def answer(query, keep=True):
+def answer(query, keep=True, ticket=None):
     """The answer to one query as JSON, and whether it was kept from an earlier run of the same example."""
     low, high = MIN_POINTS, setting("MAX_POINTS", 10000)
     values = np.asarray(query.values, dtype=np.float64)
@@ -273,8 +393,10 @@ def answer(query, keep=True):
         return ANSWERS.kept[key], True
     try:
         detector, result, seconds = MODELS.predict(
-            values, deseasonalize=query.deseasonalize, gate_threshold=None if query.gate == "off" else query.gate,
-            events=query.events, contextual=query.contextual)
+            values, ticket=ticket, deseasonalize=query.deseasonalize,
+            gate_threshold=None if query.gate == "off" else query.gate, events=query.events, contextual=query.contextual)
+    except Stopped:
+        raise HTTPException(409, "The analysis was stopped.") from None
     except (ValueError, RuntimeError) as error:
         raise HTTPException(422, str(error)) from None
     body = json.dumps(describe(detector, result, values, query, seconds), ensure_ascii=False, allow_nan=False,
@@ -433,8 +555,26 @@ async def read(request: Request, name: str = ""):
 @app.post("/api/predict")
 def predict(query: Query, request: Request):
     LIMITER.check(client_of(request))
-    body, kept = answer(query)
+    ticket = request.headers.get("x-ticket", "")
+    body, kept = answer(query, ticket=ticket if TICKET.fullmatch(ticket) else None)
     return Response(body, media_type="application/json", headers={"X-Answer": "kept"} if kept else None)
+
+
+@app.get("/api/progress/{ticket}")
+def progress(ticket: str, request: Request):
+    """Where the series that was sent with this ticket stands: waiting (and how many are ahead), or its step."""
+    WATCHERS.check(client_of(request), 300)
+    return JSONResponse(MODELS.where(ticket) if TICKET.fullmatch(ticket) else {"stage": "unknown"},
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/stop/{ticket}")
+def stop(ticket: str, request: Request):
+    """The visitor gave the series up: it leaves the line, or its work ends at the next step."""
+    WATCHERS.check(client_of(request), 300)
+    if TICKET.fullmatch(ticket):
+        MODELS.stop(ticket)
+    return Response(status_code=204)
 
 
 def main():

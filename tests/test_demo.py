@@ -38,6 +38,7 @@ def client():
 @pytest.fixture(autouse=True)
 def fresh_limits():
     demo.LIMITER.seen.clear()
+    demo.WATCHERS.seen.clear()
 
 
 def spans(events):
@@ -171,8 +172,89 @@ def test_limits(client, monkeypatch):
 
 
 def test_busy(client, monkeypatch):
-    monkeypatch.setattr(demo.MODELS, "waiting", 99)
+    monkeypatch.setattr(demo.MODELS, "line", [demo.Job() for _ in range(4)])
     assert client.post("/api/predict", json={"values": DATA["series_0"].tolist()}).status_code == 503
+
+
+def test_steps_are_told():
+    """The detector of the page names its steps in the order it takes them, and answers as the package does."""
+    import tsdetect
+    told = []
+    watched = demo.Watched(lambda stage, part=None: told.append((stage, part)))
+    x = DATA["series_4"]
+    mine = watched.predict(x, events="cnn_bilstm", contextual=True)
+    stages = [stage for k, (stage, _) in enumerate(told) if k == 0 or told[k - 1][0] != stage]
+    assert stages == ["seasonality", "networks", "gate", "event_models", "contextual"]
+    assert [part for stage, part in told if stage == "networks"] == [(k, 5) for k in range(1, 6)]
+    assert [part for stage, part in told if stage == "event_models"] == [(k, 5) for k in range(1, 6)]
+    theirs = tsdetect.Detector().predict(x, events="cnn_bilstm", contextual=True)
+    assert (mine.base, mine.seasonal_periods, spans(mine.events)) == (theirs.base, theirs.seasonal_periods, spans(theirs.events))
+    assert mine.gate_score == theirs.gate_score and np.array_equal(mine.event_probabilities, theirs.event_probabilities)
+    told.clear()
+    watched.predict(x, deseasonalize=False)
+    assert {stage for stage, _ in told} == {"networks", "gate"}
+
+
+def waits(check, seconds=30):
+    import time
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        found = check()
+        if found:
+            return found
+        time.sleep(0.02)
+    raise AssertionError("nothing happened in time")
+
+
+def test_line_and_stop(client):
+    """Series wait in the order they came; the page hears how many are ahead, and a series that is given up
+    leaves the line, or ends at the next step when the networks already have it."""
+    import threading
+    import tsdetect.seasonality
+    demo.MODELS.get()
+    assert tsdetect.seasonality._fit_arma_candidate.watched          # the seasonality step asks between two fits
+    demo.ANSWERS.kept.clear()
+    answers = {}
+
+    def send(ticket, values):
+        answers[ticket] = client.post("/api/predict", json={"values": values}, headers={"X-Ticket": ticket})
+
+    def where(ticket):
+        return client.get("/api/progress/" + ticket).json()
+
+    first, second = "ticket-" + "a" * 16, "ticket-" + "b" * 16
+    assert where(first) == {"stage": "unknown"} and where("no") == {"stage": "unknown"}
+    held = demo.Job()
+    with demo.MODELS.turn:
+        demo.MODELS.busy = held                                  # another series is being read
+    own = DATA["series_1"].tolist()[:-1]                         # not an example: nothing of it is kept
+    threads = [threading.Thread(target=send, args=(first, own))]
+    threads[0].start()
+    assert waits(lambda: where(first) == {"stage": "waiting", "ahead": 1})
+    threads.append(threading.Thread(target=send, args=(second, own)))
+    threads[1].start()
+    assert waits(lambda: where(second) == {"stage": "waiting", "ahead": 2})
+    assert client.post("/api/stop/" + second).status_code == 204     # given up while it waits
+    threads[1].join(30)
+    assert answers[second].status_code == 409 and where(second) == {"stage": "unknown"}
+    assert where(first) == {"stage": "waiting", "ahead": 1}
+    with demo.MODELS.turn:
+        demo.MODELS.busy = None
+        demo.MODELS.turn.notify_all()
+    threads[0].join(120)
+    assert answers[first].status_code == 200 and "x-answer" not in answers[first].headers
+    assert where(first) == {"stage": "unknown"} and demo.MODELS.busy is None and not demo.MODELS.line and not demo.MODELS.jobs
+
+    long = DATA["series_6"].tolist()[:-1]                        # 2,435 points: seconds in the seasonality step
+    third = "ticket-" + "c" * 16
+    thread = threading.Thread(target=send, args=(third, long))
+    thread.start()
+    assert waits(lambda: where(third).get("stage") == "seasonality")
+    client.post("/api/stop/" + third)                            # given up while the networks have it
+    thread.join(120)
+    assert answers[third].status_code == 409 and answers[third].json()["detail"] == "The analysis was stopped."
+    assert demo.MODELS.busy is None and not demo.MODELS.jobs
+    assert client.post("/api/predict", json={"values": own}).status_code == 200      # the line goes on
 
 
 def upload(client, name, data):

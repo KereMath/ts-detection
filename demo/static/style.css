@@ -85,6 +85,7 @@ a { color: inherit; }
 .mark rect { fill: var(--text-primary); }
 .mark path { fill: none; stroke: var(--plane); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .chip { font-size: 12px; font-weight: 500; color: var(--text-secondary); border: 1px solid var(--border-strong); border-radius: 999px; padding: 0 8px; line-height: 20px; }
+.menu > summary { display: none; }
 .links { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 -10px; }
 .links a { color: var(--text-secondary); text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: 8px; }
 .links a:hover { color: var(--text-primary); background: var(--hover); }
@@ -101,6 +102,7 @@ h1 { font-size: clamp(30px, 4.6vw, 46px); line-height: 1.06; letter-spacing: -0.
 .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 16px; padding: 24px; margin-bottom: 18px; box-shadow: var(--shadow); }
 .card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 20px; }
 .card-head.spread { justify-content: space-between; align-items: flex-start; gap: 10px 16px; margin-bottom: 14px; }
+.card-head .push { margin-left: auto; }
 h2 { font-size: 18px; line-height: 1.3; font-weight: 650; letter-spacing: -0.012em; margin: 0; }
 .no {
   display: inline-grid; place-items: center; align-self: center; width: 24px; height: 24px; border-radius: 50%;
@@ -165,6 +167,9 @@ textarea:focus { background: var(--surface-1); }
 legend, .switch { padding: 0; font-weight: 600; font-size: 14px; }
 legend { margin-bottom: 8px; }
 .option .hint { margin-top: 9px; max-width: 60ch; }
+.options.brief .hint.full, .options:not(.brief) .hint.short { display: none; }
+.options.brief { row-gap: 20px; }
+.again { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--grid); font-size: 14px; }
 .segmented { display: inline-flex; flex-wrap: wrap; gap: 2px; max-width: 100%; padding: 3px; background: var(--well); border: 1px solid var(--border-strong); border-radius: 10px; }
 .segmented input { position: absolute; opacity: 0; pointer-events: none; }
 .segmented span { display: block; padding: 6px 12px; border-radius: 7px; font-size: 14px; color: var(--text-secondary); cursor: pointer; }
@@ -184,7 +189,9 @@ legend { margin-bottom: 8px; }
 .switch input:checked + .track::after { transform: translateX(16px); }
 .switch input:focus-visible + .track { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--grid); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--grid); }
+.actions .quiet { height: 44px; padding: 0 18px; border-radius: 10px; font-weight: 600; }
+.actions .status { margin-left: 6px; }
 button { font: inherit; cursor: pointer; }
 button:disabled { cursor: default; }
 button.primary {
@@ -216,11 +223,20 @@ button.link-button:hover { color: var(--text-primary); }
 
 .toast {
   position: fixed; left: 50%; bottom: 24px; z-index: 6; transform: translateX(-50%);
-  display: inline-flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); padding: 10px 18px 10px 14px;
-  border-radius: 999px; background: var(--text-primary); color: var(--surface-1); font-size: 14px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 28px); padding: 9px 9px 9px 16px;
+  border-radius: 16px; background: var(--text-primary); color: var(--surface-1); font-size: 14px; font-weight: 500;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28); animation: rise 200ms ease-out;
 }
 .toast-spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: turn 700ms linear infinite; }
+.toast-words { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.toast-sub { font-size: 12.5px; font-weight: 400; opacity: 0.72; }
+.toast-sub:empty { display: none; }
+.toast button {
+  flex: none; height: 34px; margin-left: 2px; padding: 0 13px; border-radius: 9px; font-size: 13px; font-weight: 600; color: inherit;
+  background: transparent; border: 1px solid color-mix(in srgb, currentColor 38%, transparent);
+}
+.toast button:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
+.toast button:focus-visible { outline-color: currentColor; }
 .toast-time { font-variant-numeric: tabular-nums; opacity: 0.7; white-space: nowrap; }
 
 /* ---------- decision ---------- */
@@ -382,14 +398,60 @@ h3 { margin: 0 0 3px; font-size: 14px; line-height: 1.35; font-weight: 600; }
 @media (max-width: 760px) {
   .bar, main, .foot { padding-left: 16px; padding-right: 16px; }
   .card, .verdict { padding: 18px; }
-  .hero { padding: 28px 0 22px; }
+  .hero { padding: 22px 0 18px; }
+  .lead { font-size: 16px; }
   .sources, .options, .verdict, .about { grid-template-columns: minmax(0, 1fr); }
   .bar-row { grid-template-columns: 118px 1fr 36px; }
+  /* the links fold into a menu, so the top stays one line */
+  .bar { flex-wrap: nowrap; position: relative; padding-top: 7px; padding-bottom: 7px; }
+  .menu > summary {
+    display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; list-style: none; cursor: pointer;
+    font-size: 14px; color: var(--text-primary); border: 1px solid var(--border-strong); border-radius: 10px;
+  }
+  .menu > summary::-webkit-details-marker { display: none; }
+  .menu > summary::after { content: ""; width: 6px; height: 6px; margin-top: -3px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); }
+  .menu[open] > summary::after { margin-top: 3px; transform: rotate(-135deg); }
+  .menu .links {
+    position: absolute; right: 16px; top: calc(100% + 6px); flex-direction: column; flex-wrap: nowrap; min-width: 210px; margin: 0; padding: 6px;
+    background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  }
+  .menu .links a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; font-size: 15px; color: var(--text-primary); }
+  /* the examples are one row that slides sideways; the card that is cut off says there are more */
+  .examples {
+    display: flex; overflow-x: auto; scroll-snap-type: x proximity; margin: 0 -18px 12px; padding: 2px 18px 10px; scroll-padding-left: 18px;
+    scrollbar-width: thin; -webkit-overflow-scrolling: touch;
+  }
+  .example { flex: 0 0 142px; scroll-snap-align: start; }
+  .drop { min-height: 104px; padding: 14px; }
+  .drop svg { display: none; }
+  textarea { min-height: 120px; }
+  .examples-note { margin: 0 0 20px; }
+  .card-head { margin-bottom: 16px; }
+  /* the steps: the name and what came out; the explanation is in the options and under "What the names mean" */
+  .steps { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .step { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 10px; align-items: center; padding: 11px 14px; }
+  .step-no { grid-row: span 2; align-self: start; margin: 0; }
+  .step-what { display: none; }
+  .step-out { grid-column: 2; margin-top: 1px; padding-top: 0; border-top: 0; font-size: 13.5px; }
+}
+/* a finger needs about 44 px, and a field under 16 px makes an iPhone zoom into the page */
+@media (max-width: 760px), (pointer: coarse) {
+  textarea, select { font-size: 16px; }
+  select { height: 44px; }
+  .segmented span { padding: 11px 14px; }
+  .switch { min-height: 44px; }
+  .track { width: 46px; height: 28px; }
+  .track::after { width: 24px; height: 24px; }
+  .switch input:checked + .track::after { transform: translateX(18px); }
+  button.quiet, button.link-button, .chip-toggle { height: 44px; }
+  button.copy { height: 38px; }
+  .chip-toggle { padding: 0 14px; }
+  .toast button { height: 40px; }
 }
 @media (max-width: 480px) {
-  .steps { grid-template-columns: minmax(0, 1fr); }
   .term.wide { grid-column: auto; }
-  .toast { bottom: 14px; }
+  .toast { bottom: 14px; width: auto; left: 14px; right: 14px; transform: none; justify-content: space-between; }
+  .toast-words { flex: 1; }
   .loaded { flex-direction: column; align-items: flex-start; gap: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
