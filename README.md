@@ -164,7 +164,7 @@ python examples/quickstart.py                              # ten example series 
 
 ## Method
 
-**Seasonality extraction.** The seasonality detection and extraction pipeline of BeTiSe, written by Pınar Cemre Yazıcı (`tsdetect/seasonality.py`, unchanged code, MIT license). It looks for the candidate periods with periodogram, decomposition and Fourier evidence, also tests for seasonal ARMA structure, and removes what it finds. The networks never see seasonality in training; this step is what makes seasonal series usable.
+**Seasonality extraction.** The seasonality detection and extraction pipeline of BeTiSe, written by Pınar Cemre Yazıcı (`tsdetect/seasonality.py`, MIT license). It looks for the candidate periods with periodogram, decomposition and Fourier evidence, also tests for seasonal ARMA structure, and removes what it finds. The networks never see seasonality in training; this step is what makes seasonal series usable. The code is hers, with one change made in version 1.1.2: a fitted seasonal ARMA model keeps only the numbers this step reads from it. The results are the same, and a series of 10,000 points with a strong cycle needs 0.2 GB of memory in place of 8 GB.
 
 **Segmentation network.** A one-dimensional U-Net with 8 pooling levels (15.6 M parameters, receptive field 9,204 points). Its decoder gives five probabilities at every time step, one per event type; its bottleneck, pooled over the observed part of the series, gives the base type. Series are padded to one of 15 lengths between 256 and 10,240, and batch normalization keeps separate running statistics for each padded length. Five networks trained with different seeds are averaged.
 

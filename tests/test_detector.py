@@ -47,6 +47,25 @@ def test_seasonality_step(j):
     assert np.abs(np.asarray(out["adjusted"], float) - DATA[f"adjusted_{j}"]).max() < 1e-3 * max(1.0, float(np.std(x)))
 
 
+def test_seasonal_candidate_fit(monkeypatch):
+    """A seasonal ARMA candidate is fitted without the smoothing pass; what the step reads from the fit is what the stock fit gives."""
+    rng = np.random.default_rng(0)
+    noise = rng.normal(size=700)
+    x = np.zeros(700)
+    for t in range(12, 700):
+        x[t] = 0.7 * x[t - 12] + noise[t]
+    x, order, start = x[100:], (1, 0, 0, 12), 60
+    lean, score, error = seasonality._fit_arma_candidate(x, order, start, seasonality.CFG)
+    monkeypatch.setattr(seasonality, "_LeanSARIMAX", seasonality.SARIMAX)
+    stock, stock_score, stock_error = seasonality._fit_arma_candidate(x, order, start, seasonality.CFG)
+    assert error == stock_error == "" and score == stock_score
+    kept = [fit.filter_results.predicted_state_cov.shape[-1] for fit in (lean, stock)]
+    assert kept[0] < 5 and kept[1] == len(x) + 1                 # the matrices of every time step are not kept
+    assert list(lean.param_names) == list(stock.param_names) and np.array_equal(lean.params, stock.params)
+    for name in ("forecasts_error", "forecasts_error_cov"):
+        assert np.array_equal(getattr(lean.filter_results, name), getattr(stock.filter_results, name))
+
+
 @pytest.mark.parametrize("j", CASES)
 def test_pipeline(detector, j):
     reference = INFO[j]["adjusted"]

@@ -7,8 +7,10 @@ Source : the author's notebook BeTiSe_Seasonality_Detection_Extraction_Pipeline.
          period evidence is computed.
 License: MIT, see third_party/betise/LICENSE.
 
-The code below is the author's code. The only change is that two print statements that ran at import
-were removed. Entry point: process_seasonality(x, cfg=CFG).
+The code below is the author's code, with two changes. Two print statements that ran at import were
+removed. Since tsdetect 1.1.2 the seasonal ARMA candidates are fitted with _LeanSARIMAX (defined below
+the imports), which leaves out a smoothing pass whose output the code never reads; the fitted parameters,
+the forecast errors and every result are the same. Entry point: process_seasonality(x, cfg=CFG).
 """
 # flake8: noqa
 from dataclasses import dataclass, asdict
@@ -21,7 +23,24 @@ import numpy as np
 import pandas as pd
 from scipy.signal import detrend as scipy_detrend, lfilter
 from statsmodels.tsa.seasonal import STL
+from statsmodels.tsa.statespace import kalman_filter as _kalman_filter
 from statsmodels.tsa.statespace.sarimax import SARIMAX
+
+
+# Not the author's code (added in tsdetect 1.1.2). A fitted seasonal ARMA candidate is read below for
+# its parameters and for its one-step forecast errors and their variances, nothing else. The stock
+# fit ends with a smoothing pass that stores several matrices of the size of the state for every time
+# step: about 5 GB for 6,000 points and a period of 52. This model ends the fit with the filtering pass
+# alone and keeps the forecast errors, so the numbers read below are the same and the memory is not used.
+_KEPT_BY_FIT = (_kalman_filter.MEMORY_NO_PREDICTED | _kalman_filter.MEMORY_NO_FILTERED
+                | _kalman_filter.MEMORY_NO_GAIN | _kalman_filter.MEMORY_NO_SMOOTHING
+                | getattr(_kalman_filter, "MEMORY_NO_STD_FORECAST", 0))
+
+
+class _LeanSARIMAX(SARIMAX):
+    def smooth(self, params, *args, **kwargs):
+        kwargs.setdefault("conserve_memory", _KEPT_BY_FIT)
+        return self.filter(params, *args, **kwargs)
 
 try:
     from statsmodels.tsa.seasonal import MSTL
@@ -261,11 +280,11 @@ def _fit_arma_candidate(x, seasonal_order, shared_start, cfg):
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            fit = SARIMAX(x, order=cfg.stochastic_baseline_order,
-                          seasonal_order=seasonal_order, trend="n",
-                          simple_differencing=False,
-                          enforce_stationarity=False, enforce_invertibility=False).fit(
-                              disp=False, maxiter=cfg.stochastic_maxiter)
+            fit = _LeanSARIMAX(x, order=cfg.stochastic_baseline_order,
+                               seasonal_order=seasonal_order, trend="n",
+                               simple_differencing=False,
+                               enforce_stationarity=False, enforce_invertibility=False).fit(
+                                   disp=False, maxiter=cfg.stochastic_maxiter)
         converged = bool(fit.mle_retvals.get("converged", True))
         value = _shared_window_bic(fit, shared_start) if converged else np.nan
         if not np.isfinite(value):
