@@ -354,7 +354,7 @@ function standing(where, asked, seconds) {
     main: "Step " + (at + 1) + " of " + plan.length + ": " + words[where.stage],
     sub: where.stage !== "seasonality" ? ""
       : seconds < 30 ? "Looking for a repeating cycle; most of the wait is here"
-        : "A long series with a strong cycle can take minutes; Stop ends it",
+        : "A long series with a strong cycle can take a minute; Stop ends it",
   };
 }
 
@@ -391,7 +391,7 @@ async function run() {
   $("stop").hidden = false;
   for (const id of ["verdict", "result"]) $(id).classList.add("stale");
   const long = values.length > 2000;
-  setStatus(long ? "A long series usually takes 5 to 30 seconds; one with a strong cycle can take minutes." : "");
+  setStatus(long ? "A long series usually takes 5 to 30 seconds; one with a strong cycle can take a minute." : "");
   /* the wait is shown wherever the page is scrolled to: the step, the seconds that have passed, and a way out */
   const started = performance.now();
   const points = whole.format(values.length) + " points";
