@@ -206,15 +206,14 @@
     </section>
 
     <section id="result" hidden aria-label="Result">
-      <section class="card" aria-labelledby="chart-title">
+      <section class="card" id="chart-card" aria-labelledby="chart-title">
         <div class="card-head spread">
-          <div>
+          <div class="chart-name">
             <h2 id="chart-title">Series and detected events</h2>
             <p class="sub" id="chart-sub"></p>
           </div>
           <div class="tools">
             <label class="switch small" id="adjusted-field" hidden><input type="checkbox" id="adjusted"><span class="track" aria-hidden="true"></span><span>Show the series after the seasonality step</span></label>
-            <button type="button" id="save-chart" class="quiet">Download chart (PNG)</button>
           </div>
         </div>
         <div class="panels" id="panels" hidden>
@@ -222,7 +221,30 @@
           <div class="panel-chips" id="panel-chips" role="group" aria-labelledby="panels-label"></div>
           <button type="button" class="link-button" id="panels-all" hidden></button>
         </div>
+        <div class="view" id="view">
+          <div class="zoom" role="group" aria-label="Zoom">
+            <button type="button" class="quiet icon" id="zoom-out" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+            <button type="button" class="quiet icon" id="zoom-in" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
+            <button type="button" class="quiet" id="zoom-reset">Whole series</button>
+          </div>
+          <p class="hint view-range" id="zoom-range" role="status"></p>
+          <button type="button" class="quiet with-icon" id="expand">
+            <svg class="when-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+            <svg class="when-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            <span id="expand-text">Full screen</span>
+          </button>
+          <div class="overview" id="overview" aria-hidden="true"></div>
+        </div>
+        <div class="turn" id="turn" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="3" width="9" height="18" rx="2"/><path d="M11 17.6h2"/></svg>
+          <p>Turn the phone for a wider chart.</p>
+          <button type="button" class="quiet icon" id="turn-hide" aria-label="Hide this tip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
         <div id="chart" class="chart" tabindex="0" role="img"></div>
+        <div class="chart-foot">
+          <button type="button" id="copy-link" class="quiet" hidden>Copy link</button>
+          <button type="button" id="save-chart" class="quiet">Download chart (PNG)</button>
+        </div>
         <p class="hint" id="chart-note"></p>
       </section>
 

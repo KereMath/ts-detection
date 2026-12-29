@@ -86,6 +86,19 @@ def test_addresses(client, monkeypatch):
     assert "javascript" not in client.get("/").text and "http://testserver/static/og.png" in client.get("/").text
 
 
+def test_https_only(client, monkeypatch):
+    """A visit over HTTPS is told to keep to HTTPS; a visit over HTTP is not, and neither are the other names of the domain."""
+    assert "strict-transport-security" not in client.get("/").headers
+    assert "strict-transport-security" not in client.get("/", headers={"X-Forwarded-Proto": "https"}).headers    # no proxy to believe
+    monkeypatch.setenv("TSDETECT_DEMO_TRUST_PROXY", "1")
+    for path in ("/", "/static/app.js", "/api/info", "/healthz", "/no-such-page"):
+        assert client.get(path, headers={"X-Forwarded-Proto": "https"}).headers["strict-transport-security"] == "max-age=31536000"
+    assert "strict-transport-security" not in client.get("/", headers={"X-Forwarded-Proto": "http"}).headers
+    monkeypatch.setenv("TSDETECT_DEMO_URL", "https://www.example.org/")
+    moved = client.get("/", headers={"Host": "example.org", "X-Forwarded-Proto": "https"}, follow_redirects=False)
+    assert moved.status_code == 301 and moved.headers["strict-transport-security"] == "max-age=31536000"
+
+
 def test_examples_are_kept(client):
     """The answer of an example is computed once for each set of choices; a series that a visitor brings is never kept."""
     demo.ANSWERS.kept.clear()

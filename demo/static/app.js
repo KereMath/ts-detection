@@ -20,7 +20,12 @@ const state = {
   example: null,      // the example the values came from, as long as they are unchanged
   open: {},           // score panels that the visitor opened or folded by hand
   peaks: {},          // highest score of every event type in the result
+  span: null,         // the time steps the chart shows, [first, last]; null when it shows the whole series
+  fine: null,         // the same before rounding, so that many small steps of zooming add up
+  held: false,        // the readout was put where it is with the keyboard, a tap or the table: it stays, and goes into the link
 };
+const LEAST = 12;     // the chart never shows fewer time steps than this
+const coarse = window.matchMedia("(pointer: coarse)");
 
 const $ = (id) => document.getElementById(id);
 function html(tag, className, text, parent) {
@@ -429,10 +434,13 @@ async function run() {
     state.result = body;
     state.asked = asked;
     state.hover = null;
+    state.held = false;
+    state.span = state.fine = null;
     state.open = {};
     $("adjusted").checked = false;
     render();
     showAgain();
+    link();
     setStatus(response.headers.get("X-Answer") === "kept"
       ? "This example was analysed earlier, in " + number(body.seconds, 1) + " s; its answer was kept."
       : "Done in " + number(body.seconds, 1) + " s.");
@@ -601,7 +609,11 @@ function render() {
     + (r.seasonal_periods.length ? " " + cycles(r.seasonal_periods, true) + " found and taken out before the networks read the series." : "");
   $("chart-note").textContent = "Each panel is one event type: its score at every time step, from 0 to 1, from " + (SOURCES[r.event_source] || SOURCES.unet)
     + ". The dashed line is the threshold a score must reach to count as an event. A panel whose score stays under half of its threshold is folded to one row; the names above the chart open and fold the panels."
-    + " Move the pointer over the chart, or focus it and use the arrow keys, to read the value and all the scores at a time step.";
+    + " Move the pointer over the chart, or focus it and use the arrow keys, to read the value and all the scores at a time step."
+    + " To look closer, drag across the chart, pinch it with two fingers, or hold Ctrl and turn the wheel; a double click or the 0 key brings the whole series back."
+    + " The strip above the chart is the whole series: the frame on it is the part that is shown, and it can be dragged.";
+  $("copy-link").hidden = !state.asked.example;
+  showTip();
 
   /* one button per event type above the chart: it opens or folds the panel of that type */
   const chips = $("panel-chips"), types = ORDER.filter((name) => r.probabilities[name]);
@@ -623,9 +635,9 @@ function render() {
   for (const event of r.events) {
     const row = html("tr", null, null, body);
     row.tabIndex = 0;
-    const show = () => { $("chart").scrollIntoView({ behavior: "smooth", block: "center" }); point(event.location); };
-    row.addEventListener("click", show);
-    row.addEventListener("keydown", (pressed) => { if (pressed.key === "Enter" || pressed.key === " ") { pressed.preventDefault(); show(); } });
+    const go = () => { $("view").scrollIntoView({ behavior: "smooth", block: "start" }); showEvent(event); };
+    row.addEventListener("click", go);
+    row.addEventListener("keydown", (pressed) => { if (pressed.key === "Enter" || pressed.key === " ") { pressed.preventDefault(); go(); } });
     const cell = html("td", null, null, row);
     const label = html("span", "type-cell c-" + event.type, null, cell);
     html("i", null, null, label);
@@ -636,7 +648,7 @@ function render() {
     html("td", "num", event.score.toFixed(3), row);
   }
   $("table-note").textContent = r.events.length
-    ? "Time steps count from 0. Start and end bound the event; the end is not part of it. Choose a row to see it on the chart."
+    ? "Time steps count from 0. Start and end bound the event; the end is not part of it. Choose a row to see the event on the chart, close up when the series is long."
     : "No events to list.";
   draw();
 }
@@ -660,13 +672,18 @@ function tickLabel(value, step) {
   const digits = Math.max(0, Math.min(6, -Math.floor(Math.log10(step) + 1e-9)));
   return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }).replace("-", "−");
 }
-/* Points to draw for a long series: the lowest and the highest value of every pixel column, in time order. */
-function thin(values, width) {
-  const n = values.length;
-  if (n <= 2 * width) return values.map((value, i) => [i, value]);
-  const out = [], per = n / width;
+/* Points to draw for a long stretch of a series: the lowest and the highest value of every pixel column, in time
+   order. `first` and `last` bound the stretch; left out, it is the whole series. */
+function thin(values, width, first, last) {
+  const start = first === undefined ? 0 : first, n = (last === undefined ? values.length - 1 : last) - start + 1;
+  const out = [];
+  if (n <= 2 * width) {
+    for (let i = start; i < start + n; i++) out.push([i, values[i]]);
+    return out;
+  }
+  const per = n / width;
   for (let column = 0; column < width; column++) {
-    const from = Math.floor(column * per), to = Math.min(n, Math.floor((column + 1) * per));
+    const from = start + Math.floor(column * per), to = Math.min(start + n, start + Math.floor((column + 1) * per));
     if (to <= from) continue;
     let lo = from, hi = from;
     for (let i = from + 1; i < to; i++) { if (values[i] < values[lo]) lo = i; if (values[i] > values[hi]) hi = i; }
@@ -675,6 +692,97 @@ function thin(values, width) {
     else out.push([hi, values[hi]], [lo, values[lo]]);
   }
   return out;
+}
+
+/* ---------- the part of the series that the chart shows ---------- */
+
+function shown() { return state.span || [0, Math.max(0, state.values.length - 1)]; }
+/* The same before rounding: a pinch or a wheel changes it by less than a time step at a time. */
+function exact() {
+  const fine = state.fine;
+  return state.span && fine && Math.round(fine[0]) === state.span[0] && Math.round(fine[1]) === state.span[1] ? fine : shown();
+}
+
+/* Show time steps a to b. What does not fit is brought back: at least LEAST steps, at most the whole series, and
+   never past its ends. */
+function show(a, b) {
+  const last = state.values.length - 1;
+  if (!state.result || last < 1) return;
+  const size = Math.min(last, Math.max(Math.min(last, LEAST - 1), b - a));
+  const from = Math.max(0, Math.min(last - size, (a + b) / 2 - size / 2));
+  const steps = Math.round(size), first = Math.min(last - steps, Math.round(from));
+  const next = steps >= last ? null : [first, first + steps];
+  state.fine = next ? [from, from + size] : null;
+  if ((next === null && state.span === null) || (next && state.span && next[0] === state.span[0] && next[1] === state.span[1])) return;
+  state.span = next;
+  draw();
+  link();
+}
+
+/* Show `factor` times as many time steps as now; the step `at` keeps its place on the screen. Left out, that step is
+   the one the readout is at, or the middle. */
+function zoomBy(factor, at) {
+  const [a, b] = exact(), size = b - a;
+  const anchor = at !== undefined ? Math.max(a, Math.min(b, at)) : state.hover !== null && state.hover >= a && state.hover <= b ? state.hover : (a + b) / 2;
+  const next = Math.max(Math.min(state.values.length - 1, LEAST - 1), size * factor);
+  const from = anchor - (size > 0 ? (anchor - a) / size : 0.5) * next;
+  show(from, from + next);
+}
+
+/* An event of the table, on the chart: the readout goes to its location; in a long series the chart moves close to it. */
+function showEvent(event) {
+  const last = state.values.length - 1, around = Math.max(60, 4 * (event.end - event.start));
+  const from = Math.min(event.start, event.location - around), to = Math.max(event.end - 1, event.location + around);
+  state.held = true;
+  state.hover = Math.max(0, Math.min(last, event.location));
+  if (to - from < 0.6 * last) show(from, to);
+  point(state.hover);
+  link();
+}
+
+/* The buttons beside the chart and the line that says which part is shown. */
+function controls() {
+  const n = state.values.length, [a, b] = shown();
+  $("zoom-in").disabled = b - a <= Math.min(n - 1, LEAST - 1);
+  $("zoom-out").disabled = $("zoom-reset").disabled = !state.span;
+  $("zoom-range").textContent = state.span
+    ? "Time steps " + whole.format(a) + "–" + whole.format(b) + " (" + whole.format(b - a + 1) + " of " + whole.format(n) + " points)"
+    : coarse.matches ? "Pinch the chart, or drag an end of the strip, to look closer." : "Drag across the chart, or drag an end of the strip, to look closer.";
+}
+
+/* The strip above the chart: the whole series, the events as marks along its foot, and a frame around the part that
+   the chart shows. The frame can be moved, and its ends can be dragged. */
+let strip = null;
+function drawStrip() {
+  const box = $("overview"), r = state.result;
+  if (!r) { box.textContent = ""; strip = null; return; }
+  const series = $("adjusted").checked && r.adjusted ? r.adjusted : state.values;
+  const n = series.length, width = Math.max(200, Math.floor(box.clientWidth)), height = Math.max(32, Math.floor(box.clientHeight));
+  if (!strip || strip.series !== series || strip.result !== r || strip.width !== width || strip.height !== height) {
+    box.textContent = "";
+    const edge = 7, top = 6, foot = 8;
+    const x = (i) => edge + (n > 1 ? (i * (width - 2 * edge)) / (n - 1) : 0);
+    let low = Infinity, high = -Infinity;
+    for (const value of series) { if (value < low) low = value; if (value > high) high = value; }
+    const y = (value) => height - foot - ((value - low) / (high - low || 1)) * (height - top - foot);
+    const root = svg("svg", { viewBox: "0 0 " + width + " " + height, width, height, preserveAspectRatio: "none" }, box);
+    const lit = svg("rect", { class: "strip-lit", y: 0, height }, root);
+    for (const event of r.events) {
+      const left = x(event.start), size = Math.max(3, x(event.end - 1) - left);
+      svg("rect", { class: "strip-mark c-" + event.type, x: Math.min(width - edge - size, left - (size === 3 ? 1.5 : 0)), y: height - 5, width: size, height: 3, rx: 1.5 }, root);
+    }
+    svg("path", { class: "strip-line", d: "M" + thin(series, width - 2 * edge).map(([i, value]) => x(i).toFixed(1) + "," + y(value).toFixed(1)).join("L") }, root);
+    const before = svg("rect", { class: "strip-shade", x: 0, y: 0, height }, root), after = svg("rect", { class: "strip-shade", y: 0, height }, root);
+    const frame = svg("rect", { class: "strip-frame", y: 1, height: height - 2, rx: 6 }, root);
+    const grips = [0, 1].map(() => svg("rect", { class: "strip-grip", y: height / 2 - 9, width: 5, height: 18, rx: 2.5 }, root));
+    strip = { series, result: r, width, height, n, edge, x, root, lit, before, after, frame, grips };
+  }
+  const [a, b] = shown(), left = strip.x(a), right = strip.x(b);
+  strip.lit.setAttribute("x", left); strip.lit.setAttribute("width", Math.max(0, right - left));
+  strip.before.setAttribute("width", Math.max(0, left));
+  strip.after.setAttribute("x", right); strip.after.setAttribute("width", Math.max(0, strip.width - right));
+  strip.frame.setAttribute("x", left); strip.frame.setAttribute("width", Math.max(1, right - left));
+  strip.grips[0].setAttribute("x", left - 2.5); strip.grips[1].setAttribute("x", right - 2.5);
 }
 
 let view = null;     // geometry of the drawn chart, for the hover layer
@@ -687,29 +795,41 @@ function draw() {
   if (!r) return;
   const series = $("adjusted").checked && r.adjusted ? r.adjusted : state.values;
   const n = series.length;
+  const [a, b] = shown();
   const every = ORDER.filter((name) => r.probabilities[name]);
   const lanes = every.filter(isOpen), folded = every.filter((name) => !isOpen(name));
   for (const chip of $("panel-chips").children) chip.setAttribute("aria-pressed", String(isOpen(chip.dataset.name)));
   const all = $("panels-all");
   all.hidden = !folded.length && !every.some(isQuiet);
   all.textContent = folded.length ? "Open all" : "Fold the quiet ones";
-  const width = Math.max(320, Math.floor(box.clientWidth));
-  const margin = { left: 54, right: 12, top: 24, bottom: 36 };
+  const width = Math.max(260, Math.floor(box.clientWidth));
+  const narrow = width < 496;
+  const margin = { left: narrow ? 44 : 54, right: narrow ? 10 : 12, top: 24, bottom: 36 };
   /* an event type has a panel of its own: a heading line, then the plot of its score */
-  const mainHeight = 230, laneHead = 24, laneHeight = 84, laneGap = 26, gap = 44;
+  const laneHead = 24, laneHeight = 84, laneGap = 26, gap = 44;
   const plotWidth = width - margin.left - margin.right;
-  const narrow = plotWidth < 430;
   const rowHeight = narrow ? 42 : 26, rowGap = 6;       /* a folded panel: one row under the last time axis */
+  let mainHeight = 230;
+  const card = $("chart-card");
+  if (card.classList.contains("full")) {
+    /* on the whole screen the series takes the height that the panels leave; when they leave too little, it takes
+       the screen and the panels are reached by scrolling */
+    const room = card.clientHeight - box.offsetTop - 16 - margin.top - margin.bottom;
+    const under = (lanes.length ? gap + lanes.length * (laneHead + laneHeight + laneGap) - laneGap : 0)
+      + (folded.length ? 24 + folded.length * (rowHeight + rowGap) - rowGap + 6 : 0);
+    mainHeight = room - under >= 220 ? Math.min(640, room - under) : Math.max(150, Math.min(320, room));
+  }
   const mainBottom = margin.top + mainHeight;
   const lanesTop = mainBottom + gap;
   const bottom = lanes.length ? lanesTop + lanes.length * (laneHead + laneHeight + laneGap) - laneGap : mainBottom;
   const rowsTop = bottom + margin.bottom + 24;
   const height = folded.length ? rowsTop + folded.length * (rowHeight + rowGap) - rowGap + 6 : bottom + margin.bottom;
-  const x = (i) => margin.left + (n > 1 ? (i * plotWidth) / (n - 1) : plotWidth / 2);
-  const half = n > 1 ? plotWidth / (n - 1) / 2 : 0;
+  const x = (i) => margin.left + (b > a ? ((i - a) * plotWidth) / (b - a) : plotWidth / 2);
+  const half = b > a ? plotWidth / (b - a) / 2 : 0;
 
+  /* the value axis fits the part that is shown */
   let low = Infinity, high = -Infinity;
-  for (const value of series) { if (value < low) low = value; if (value > high) high = value; }
+  for (let i = a; i <= b; i++) { const value = series[i]; if (value < low) low = value; if (value > high) high = value; }
   const pad = (high - low || Math.abs(high) || 1) * 0.06;
   low -= pad; high += pad;
   const y = (value) => margin.top + mainHeight - ((value - low) / (high - low)) * mainHeight;
@@ -722,7 +842,7 @@ function draw() {
     svg("line", { class: "grid", x1: margin.left, x2: width - margin.right, y1: y(value), y2: y(value) }, root);
     svg("text", { class: "tick", x: margin.left - 8, y: y(value) + 4, "text-anchor": "end" }, root).textContent = tickLabel(value, yTicks.step);
   }
-  const xTicks = ticks(0, n - 1, Math.max(3, Math.floor(plotWidth / 110)));
+  const xTicks = ticks(a, b, Math.max(5, Math.floor(plotWidth / 110)));
   for (const edge of lanes.length ? [mainBottom, bottom] : [mainBottom]) {      /* under the series and under the last panel */
     for (const value of xTicks.values) {
       if (value !== Math.round(value)) continue;
@@ -733,12 +853,12 @@ function draw() {
   svg("text", { class: "tick", x: width - margin.right, y: bottom + margin.bottom - 3, "text-anchor": "end" }, root).textContent = "time step";
 
   /* detected events: a span over the series, a solid marker at its top, a dot on a point anomaly */
-  const spans = r.events.map((event) => {
+  const spans = r.events.filter((event) => event.end - 1 >= a && event.start <= b).map((event) => {
     let left = x(event.start) - half, right = x(event.end - 1) + half;
     if (right - left < 4) { const middle = (left + right) / 2; left = middle - 2; right = middle + 2; }
     left = Math.max(margin.left, left); right = Math.min(width - margin.right, right);
     return { event, left, right };
-  });
+  }).filter((span) => span.right > span.left);
   for (const span of spans) {
     const group = svg("g", { class: "c-" + span.event.type }, root);
     svg("rect", { class: "band", x: span.left, y: margin.top, width: span.right - span.left, height: mainHeight }, group);
@@ -756,11 +876,11 @@ function draw() {
     }
   }
 
-  const line = thin(series, plotWidth).map(([i, value]) => x(i).toFixed(1) + "," + y(value).toFixed(1)).join("L");
-  svg("path", { class: n > 2 * plotWidth ? "series dense" : "series", d: "M" + line }, root);
+  const line = thin(series, plotWidth, a, b).map(([i, value]) => x(i).toFixed(1) + "," + y(value).toFixed(1)).join("L");
+  svg("path", { class: b - a + 1 > 2 * plotWidth ? "series dense" : "series", d: "M" + line }, root);
   for (const span of spans) {
-    if (span.event.type !== "point_anomaly") continue;
-    const at = Math.min(n - 1, Math.max(0, span.event.location));
+    const at = span.event.location;
+    if (span.event.type !== "point_anomaly" || at < a || at > b) continue;
     svg("circle", { class: "dot c-point_anomaly", cx: x(at), cy: y(series[at]), r: 4 }, root);
   }
 
@@ -778,8 +898,8 @@ function draw() {
     }
     for (const value of [0.5, 1]) svg("line", { class: "lane-grid", x1: margin.left, x2: width - margin.right, y1: scale(value), y2: scale(value) }, group);
     for (const value of [0, 0.5, 1]) svg("text", { class: "tick", x: margin.left - 8, y: scale(value) + 4, "text-anchor": "end" }, group).textContent = String(value);
-    const points = thin(p, plotWidth).map(([i, value]) => x(i).toFixed(1) + "," + scale(value).toFixed(1));
-    svg("path", { class: "wash", d: "M" + x(0).toFixed(1) + "," + base + "L" + points.join("L") + "L" + x(n - 1).toFixed(1) + "," + base + "Z" }, group);
+    const points = thin(p, plotWidth, a, b).map(([i, value]) => x(i).toFixed(1) + "," + scale(value).toFixed(1));
+    svg("path", { class: "wash", d: "M" + x(a).toFixed(1) + "," + base + "L" + points.join("L") + "L" + x(b).toFixed(1) + "," + base + "Z" }, group);
     svg("line", { class: "axis", x1: margin.left, x2: width - margin.right, y1: base, y2: base }, group);
     const threshold = r.thresholds[name];
     if (threshold !== null && threshold !== undefined) {
@@ -811,35 +931,41 @@ function draw() {
     });
   }
 
-  /* hover layer */
+  /* hover layer: the readout, and the stretch that is being chosen to look closer at */
+  const brush = svg("rect", { class: "brush", y: margin.top, height: bottom - margin.top, visibility: "hidden" }, root);
   const cross = svg("line", { class: "cross", y1: margin.top, y2: bottom, visibility: "hidden" }, root);
   const cursor = svg("circle", { class: "cursor", r: 4, visibility: "hidden" }, root);
-  const hit = svg("rect", { class: "hit", x: margin.left - half, y: margin.top, width: plotWidth + 2 * half, height: bottom - margin.top }, root);
+  const reach = Math.min(half, 8);
+  svg("rect", { class: "hit", x: margin.left - reach, y: margin.top, width: plotWidth + 2 * reach, height: bottom - margin.top }, root);
   const tip = html("div", "tooltip", null, box);
   tip.hidden = true;
-  view = { n, x, y, series, every, marks, width, height, margin, plotWidth, cross, cursor, tip, root };
-  hit.addEventListener("pointermove", (event) => {
-    const frame = root.getBoundingClientRect();
-    const position = ((event.clientX - frame.left) / frame.width) * width;
-    point(Math.round(((position - margin.left) / plotWidth) * (n - 1)));
-  });
-  hit.addEventListener("pointerleave", () => { if (document.activeElement !== box) point(null); });
-  if (state.hover !== null) point(state.hover);
+  view = { n, a, b, x, y, series, every, marks, width, height, margin, plotWidth, bottom, brush, cross, cursor, tip, root };
+  controls();
+  drawStrip();
+  if (state.hover !== null && state.hover >= a && state.hover <= b) point(state.hover);      /* outside, it comes back with its part of the series */
 }
 
-/* Show the crosshair and the readout at time step i; null hides them. */
+/* Show the crosshair and the readout at time step i; null hides them. A step outside the part that is shown brings
+   the chart to it. */
 function point(i) {
   if (!view) return;
-  const { n, x, y, series, every, marks, width, cross, cursor, tip, root } = view;
+  const { n, a, b, x, y, series, every, marks, width, cross, cursor, tip, root } = view;
   const r = state.result;
   if (i === null || !Number.isFinite(i)) {
     state.hover = null;
+    state.held = false;
     cross.setAttribute("visibility", "hidden"); cursor.setAttribute("visibility", "hidden"); tip.hidden = true;
     for (const mark of marks) mark.dot.setAttribute("visibility", "hidden");
+    link();
     return;
   }
-  i = Math.max(0, Math.min(n - 1, i));
+  i = Math.max(0, Math.min(n - 1, Math.round(i)));
   state.hover = i;
+  if (i < a || i > b) {
+    const from = i < a ? i : i - (b - a);
+    show(from, from + (b - a));          /* draws the chart again, with the readout */
+    return;
+  }
   cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
   cursor.setAttribute("cx", x(i)); cursor.setAttribute("cy", y(series[i])); cursor.setAttribute("visibility", "visible");
   for (const mark of marks) {
@@ -852,20 +978,318 @@ function point(i) {
   html("i", "key", null, value);
   html("strong", null, number(series[i], 4), value);
   html("span", null, "value", value);
+  const brief = width < 496;             /* a narrow chart: only the types that have a score here, so that the readout hides little */
   for (const name of every) {            /* every type, also those whose panel is folded */
     const inside = r.events.find((event) => event.type === name && event.start <= i && i < event.end);
+    if (brief && !inside && r.probabilities[name][i] < 0.005) continue;
     const row = html("div", "tip-row c-" + name + (inside ? " inside" : ""), null, tip);
     html("i", "key", null, row);
     html("strong", null, r.probabilities[name][i].toFixed(2), row);
-    html("span", null, (NAMES[name] || name) + (inside ? " · event " + whole.format(inside.start) + "–" + whole.format(inside.end - 1) : ""), row);
+    html("span", null, (NAMES[name] || name) + (!inside ? "" : brief ? " · event" : " · event " + whole.format(inside.start) + "–" + whole.format(inside.end - 1)), row);
   }
   tip.hidden = false;
-  const frame = root.getBoundingClientRect(), scale = frame.width / width;
-  const left = x(i) * scale, room = frame.width - left;
+  const frame = root.getBoundingClientRect(), at = (x(i) * frame.width) / width;
   tip.style.top = "8px";
-  if (room > tip.offsetWidth + 24) { tip.style.left = left + 14 + "px"; tip.style.right = "auto"; }
-  else { tip.style.left = "auto"; tip.style.right = room + 14 + "px"; }
+  tip.style.left = "0px";                 /* measured where it has room, then put beside the time step, inside the chart */
+  const size = tip.offsetWidth, left = at + 14 + size <= frame.width ? at + 14 : at - 14 - size;
+  tip.style.left = Math.max(0, Math.min(frame.width - size, left)) + "px";
+  link();
 }
+
+/* ---------- zooming and moving with the pointer ---------- */
+
+/* The time step under a place on the screen. It is a fraction, and it can lie outside the part that is shown. */
+function stepAt(clientX) {
+  const frame = view.root.getBoundingClientRect();
+  const position = ((clientX - frame.left) / frame.width) * view.width;
+  return view.a + ((position - view.margin.left) / view.plotWidth) * (view.b - view.a);
+}
+function overPlot(event) {
+  const frame = view.root.getBoundingClientRect(), scale = view.width / frame.width;
+  const px = (event.clientX - frame.left) * scale, py = (event.clientY - frame.top) * scale;
+  return px >= view.margin.left - 8 && px <= view.width - view.margin.right + 8 && py >= view.margin.top - 4 && py <= view.bottom + 4;
+}
+/* Time steps per pixel of the screen, in the part that is shown. */
+function perPixel() {
+  const frame = view.root.getBoundingClientRect();
+  return (view.b - view.a) / ((view.plotWidth * frame.width) / view.width);
+}
+
+/* On the chart. A mouse reads the chart as it moves, chooses a stretch to look closer at when it is dragged, and
+   moves the part that is shown when it is dragged with Shift. A finger reads the chart, or moves the part that is
+   shown once the chart is zoomed in; two fingers zoom. Sliding up or down scrolls the page as everywhere else. */
+function chartGestures(box) {
+  const down = new Map();       // the pointers that are on the chart
+  let act = null, tap = null, waiting = 0, touched = -1e9;
+  const later = (job) => { cancelAnimationFrame(waiting); waiting = requestAnimationFrame(job); };
+  const begin = (moved) => {
+    const [first, second] = [...down.values()];
+    if (!view || !first) { act = null; return; }
+    if (second) {
+      act = { kind: "pinch", apart: Math.max(24, Math.hypot(first.x - second.x, first.y - second.y)), at: stepAt((first.x + second.x) / 2), size: view.b - view.a };
+    } else {
+      const kind = first.mouse ? (first.shift && state.span ? "pan" : "brush") : state.span ? "pan" : "read";
+      act = { kind, mouse: first.mouse, x: first.x, y: first.y, at: stepAt(first.x), span: exact(), per: perPixel(), moved: !!moved };
+    }
+  };
+  const choose = (from, to) => {            /* the stretch between two time steps, as it is being chosen */
+    const lo = Math.max(view.a, Math.min(from, to)), hi = Math.min(view.b, Math.max(from, to));
+    view.brush.setAttribute("x", view.x(lo));
+    view.brush.setAttribute("width", Math.max(0, view.x(hi) - view.x(lo)));
+    view.brush.setAttribute("visibility", "visible");
+    $("zoom-range").textContent = "Release to show time steps " + whole.format(Math.floor(lo)) + "–" + whole.format(Math.ceil(hi)) + ".";
+    return [Math.floor(lo), Math.ceil(hi)];
+  };
+
+  box.addEventListener("pointerdown", (event) => {
+    if (!view || !overPlot(event) || (event.pointerType === "mouse" && event.button !== 0)) return;
+    if (down.size >= 2) return;
+    down.set(event.pointerId, { x: event.clientX, y: event.clientY, mouse: event.pointerType === "mouse", shift: event.shiftKey });
+    try { box.setPointerCapture(event.pointerId); } catch (error) { /* the pointer is already gone */ }
+    begin(down.size > 1);
+  });
+  box.addEventListener("pointermove", (event) => {
+    if (!view) return;
+    const mine = down.get(event.pointerId);
+    if (!mine) {                               /* nothing is pressed: a mouse reads the chart as it passes */
+      if (event.pointerType !== "mouse" || down.size) return;
+      if (overPlot(event)) { state.held = false; point(Math.round(stepAt(event.clientX))); }
+      else if (state.hover !== null && !state.held) point(null);
+      return;
+    }
+    mine.x = event.clientX; mine.y = event.clientY;
+    if (!act) return;
+    if (act.kind === "pinch") {
+      const [first, second] = [...down.values()];
+      if (!second) return;
+      const from = act, apart = Math.max(24, Math.hypot(first.x - second.x, first.y - second.y)), middle = (first.x + second.x) / 2;
+      later(() => {
+        if (!view) return;
+        const frame = view.root.getBoundingClientRect(), size = from.size * (from.apart / apart);
+        const share = (((middle - frame.left) / frame.width) * view.width - view.margin.left) / view.plotWidth;
+        show(from.at - share * size, from.at + (1 - share) * size);
+      });
+      return;
+    }
+    const moved = event.clientX - act.x;
+    if (Math.abs(moved) > 4 || Math.abs(event.clientY - act.y) > 4) act.moved = true;
+    if (!act.moved) return;
+    if (act.kind === "brush") { if (state.hover !== null) point(null); choose(act.at, stepAt(event.clientX)); }
+    else if (act.kind === "pan") { const span = act.span, shift = moved * act.per; later(() => show(span[0] - shift, span[1] - shift)); }
+    else { state.held = true; point(Math.round(stepAt(event.clientX))); }
+  });
+  const end = (event) => {
+    if (!down.delete(event.pointerId)) return;
+    const was = act;
+    act = null;
+    if (event.pointerType !== "mouse") touched = performance.now();
+    if (!view || !was) return;
+    if (was.kind === "pinch") { begin(true); return; }          /* the finger that stays goes on moving the chart */
+    if (was.kind === "brush") {
+      view.brush.setAttribute("visibility", "hidden");
+      const far = Math.abs(event.clientX - was.x) >= 6 && event.type === "pointerup";
+      if (was.moved && far) { const [lo, hi] = choose(was.at, stepAt(event.clientX)); view.brush.setAttribute("visibility", "hidden"); show(lo, hi); }
+      controls();
+      return;
+    }
+    if (was.moved || was.mouse || event.type !== "pointerup") return;
+    const now = performance.now();              /* a tap reads the chart; two quick taps zoom in, or bring the whole series back */
+    if (tap && now - tap.time < 320 && Math.abs(tap.x - event.clientX) < 30) {
+      tap = null;
+      if (state.span) show(0, state.values.length - 1); else zoomBy(1 / 3, was.at);
+    } else {
+      tap = { time: now, x: event.clientX };
+      state.held = true;
+      point(Math.round(was.at));
+    }
+  };
+  box.addEventListener("pointerup", end);
+  box.addEventListener("pointercancel", end);
+  box.addEventListener("pointerleave", (event) => {
+    if (event.pointerType === "mouse" && !down.size && !state.held && document.activeElement !== box) point(null);
+  });
+  box.addEventListener("dblclick", (event) => {
+    if (!view || !overPlot(event) || performance.now() - touched < 800) return;      /* two taps of a finger were answered above */
+    if (state.span) show(0, state.values.length - 1); else zoomBy(1 / 4, stepAt(event.clientX));
+  });
+  /* The wheel scrolls the page, as it does everywhere. With Ctrl (or a pinch on a touchpad) it zooms; sideways it
+     moves the part that is shown. */
+  box.addEventListener("wheel", (event) => {
+    if (!view || !overPlot(event)) return;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      zoomBy(Math.pow(2, Math.max(-60, Math.min(60, event.deltaY * unit)) * 0.01), stepAt(event.clientX));
+    } else if (state.span && Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+      event.preventDefault();
+      const [a, b] = exact(), shift = event.deltaX * unit * perPixel();
+      show(a + shift, b + shift);
+    }
+  }, { passive: false });
+  /* Safari tells of a pinch on a touchpad in its own way. Fingers on a screen are followed above. */
+  let pinched = null;
+  box.addEventListener("gesturestart", (event) => {
+    if (!view || down.size || !overPlot(event)) return;
+    event.preventDefault();
+    const [a, b] = exact();
+    pinched = { size: b - a, at: stepAt(event.clientX), share: (stepAt(event.clientX) - a) / (b - a || 1) };
+  });
+  box.addEventListener("gesturechange", (event) => {
+    if (!pinched || !(event.scale > 0)) return;
+    event.preventDefault();
+    const size = pinched.size / event.scale, from = pinched.at - pinched.share * size;
+    later(() => show(from, from + size));
+  });
+  box.addEventListener("gestureend", () => { pinched = null; });
+
+  box.addEventListener("keydown", (event) => {
+    if (!view || event.ctrlKey || event.metaKey || event.altKey) return;
+    const zooms = { "+": 0.5, "=": 0.5, "-": 2, "_": 2 };
+    if (event.key in zooms) { event.preventDefault(); zoomBy(zooms[event.key]); return; }
+    if (event.key === "0") { event.preventDefault(); show(0, view.n - 1); return; }
+    if (event.key === "Escape") { point(null); return; }
+    const big = Math.max(1, Math.round((view.b - view.a + 1) / 20)), at = state.hover === null ? view.a : state.hover;
+    const moves = { ArrowLeft: at - (event.shiftKey ? big : 1), ArrowRight: at + (event.shiftKey ? big : 1), Home: 0, End: view.n - 1 };
+    if (!(event.key in moves)) return;
+    event.preventDefault();
+    state.held = true;
+    point(moves[event.key]);
+  });
+  box.addEventListener("focus", () => { if (view && state.hover === null && box.matches(":focus-visible")) { state.held = true; point(view.a); } });
+  box.addEventListener("blur", () => { if (!state.held) point(null); });
+}
+
+/* On the strip. An end of the frame is dragged to show more or less, the frame itself to show another part; a drag
+   anywhere else draws a new frame, and a click there brings the frame to that place. */
+function stripGestures(box) {
+  let act = null, waiting = 0;
+  const later = (job) => { cancelAnimationFrame(waiting); waiting = requestAnimationFrame(job); };
+  const place = (clientX) => {
+    const frame = strip.root.getBoundingClientRect();
+    return ((clientX - frame.left) / frame.width) * strip.width;
+  };
+  const step = (clientX) => ((place(clientX) - strip.edge) / (strip.width - 2 * strip.edge)) * (strip.n - 1);
+  box.addEventListener("pointerdown", (event) => {
+    if (!strip || act || (event.pointerType === "mouse" && event.button !== 0)) return;
+    const [a, b] = shown(), at = place(event.clientX), left = strip.x(a), right = strip.x(b);
+    /* an end is taken from a little outside the frame and, inside it, from no more than a third of its width:
+       the middle of a narrow frame still moves it */
+    const reach = event.pointerType === "mouse" ? 9 : 22, inner = Math.min(reach, (right - left) / 3);
+    const kind = at >= left - reach && at <= left + inner ? "first" : at >= right - inner && at <= right + reach ? "last"
+      : state.span && at > left && at < right ? "move" : "new";
+    act = { kind, id: event.pointerId, x: event.clientX, at: step(event.clientX), span: [a, b], moved: false };
+    try { box.setPointerCapture(event.pointerId); } catch (error) { /* the pointer is already gone */ }
+    box.classList.add("held");
+  });
+  box.addEventListener("pointermove", (event) => {
+    if (!strip || !act || act.id !== event.pointerId) return;
+    if (Math.abs(event.clientX - act.x) > 3) act.moved = true;
+    if (!act.moved) return;
+    const from = act, now = step(event.clientX), least = Math.min(strip.n - 1, LEAST - 1), last = strip.n - 1;
+    later(() => {
+      const [a, b] = from.span, by = now - from.at;
+      if (from.kind === "first") show(Math.max(0, Math.min(b - least, a + by)), b);
+      else if (from.kind === "last") show(a, Math.min(last, Math.max(a + least, b + by)));
+      else if (from.kind === "move") show(a + by, b + by);
+      else show(Math.max(0, Math.min(from.at, now)), Math.min(last, Math.max(from.at, now)));
+    });
+  });
+  const end = (event) => {
+    if (!act || act.id !== event.pointerId) return;
+    const was = act;
+    act = null;
+    box.classList.remove("held");
+    if (strip && !was.moved && was.kind === "new" && state.span && event.type === "pointerup") {
+      const half = (state.span[1] - state.span[0]) / 2;
+      show(was.at - half, was.at + half);
+    }
+  };
+  box.addEventListener("pointerup", end);
+  box.addEventListener("pointercancel", end);
+}
+
+/* ---------- the chart on the whole screen ---------- */
+
+/* The card of the chart is laid over the page. On a phone or a tablet the browser is also asked for its full screen,
+   and to turn it sideways; where it will not, the card over the page is what is left, and that is enough. */
+function expand(on) {
+  const card = $("chart-card"), button = $("expand");
+  if (card.classList.contains("full") === on) return;
+  card.classList.toggle("full", on);
+  document.documentElement.classList.toggle("locked", on);
+  $("expand-text").textContent = on ? "Close" : "Full screen";
+  for (const part of document.querySelectorAll(".top, .foot, main > *, #result > *")) {
+    if (!part.contains(card)) part.inert = on;       /* the page under the card is not reached with the keyboard */
+  }
+  if (on) {
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    card.scrollTop = 0;
+    if (coarse.matches && card.requestFullscreen) {
+      try {
+        Promise.resolve(card.requestFullscreen()).then(() => {
+          if (screen.orientation && screen.orientation.lock) return screen.orientation.lock("landscape");
+        }).catch(() => {});
+      } catch (error) { /* the card over the page is enough */ }
+    }
+  } else {
+    card.removeAttribute("role");
+    card.removeAttribute("aria-modal");
+    if (document.fullscreenElement && document.exitFullscreen) Promise.resolve(document.exitFullscreen()).catch(() => {});
+    card.scrollIntoView({ block: "nearest" });
+  }
+  draw();
+  button.focus({ preventScroll: true });
+}
+
+/* ---------- the link to what the page shows ---------- */
+
+/* The address that brings a visitor to what is on the page now: the example, the options, and on the chart of an
+   example the part that is shown and the place of the readout. A series that a visitor brought is not kept anywhere,
+   so the address of such a page carries the options only. */
+function address() {
+  const query = new URLSearchParams(), now = chosen(), example = state.example;
+  if (example) query.set("example", String(example.id + 1));
+  if (now.events !== "unet") query.set("events", now.events);
+  if (now.gate !== "default") query.set("gate", now.gate);
+  if (now.contextual) query.set("contextual", "1");
+  if (!now.deseasonalize) query.set("seasonality", "0");
+  if (example && state.result && state.asked && state.asked.example === example) {
+    if (state.span) { query.set("from", String(state.span[0])); query.set("to", String(state.span[1])); }
+    if (state.held && state.hover !== null) query.set("at", String(state.hover));
+  }
+  const text = query.toString();
+  return location.pathname + (text ? "?" + text : "");
+}
+let linking = 0;
+function writeLink() {
+  clearTimeout(linking);
+  const next = address();
+  if (next === location.pathname + location.search) return;
+  try { history.replaceState(null, "", next); } catch (error) { /* the address stays as it was */ }
+}
+function link() {            /* a moment later: a drag changes the page many times a second */
+  clearTimeout(linking);
+  linking = setTimeout(writeLink, 250);
+}
+async function shareLink() {
+  const button = $("copy-link"), label = button.dataset.label;
+  writeLink();
+  const url = location.origin + address();
+  const say = (text) => { button.textContent = text; setTimeout(() => { button.textContent = label; }, 1800); };
+  if (label === "Share link") {
+    try { await navigator.share({ title: "ts-detection", url }); } catch (error) { /* closed without sharing */ }
+    return;
+  }
+  try { await navigator.clipboard.writeText(url); say("Copied"); }
+  catch (error) { say("It is in the address bar"); }
+}
+
+/* ---------- the tip for a phone that is held upright ---------- */
+
+function recall(name) { try { return localStorage.getItem("ts-detection." + name); } catch (error) { return null; } }
+function remember(name, value) { try { localStorage.setItem("ts-detection." + name, value); } catch (error) { /* a browser that keeps nothing */ } }
+function showTip() { $("turn").hidden = !state.result || recall("turn") === "seen"; }
 
 /* ---------- wiring ---------- */
 
@@ -917,7 +1341,7 @@ function saveChart() {
   try {
     const from = live.querySelectorAll("*"), to = copy.querySelectorAll("*");
     from.forEach((node, k) => {
-      if (["hit", "cross", "cursor", "lane-dot"].some((name) => node.classList.contains(name))) { to[k].setAttribute("data-drop", ""); return; }
+      if (["hit", "brush", "cross", "cursor", "lane-dot"].some((name) => node.classList.contains(name))) { to[k].setAttribute("data-drop", ""); return; }
       const style = getComputedStyle(node);
       for (const name of PAINT) to[k].setAttribute(name, style.getPropertyValue(name));
       to[k].removeAttribute("class");
@@ -930,7 +1354,8 @@ function saveChart() {
     };
     svg("rect", { width, height, fill: colour("--surface-1") }, out);
     text(r.name, { x: pad, y: 30, "font-size": 17, "font-weight": 650, fill: colour("--text-primary") });
-    text(whole.format(r.length) + " points" + ($("adjusted").checked && r.adjusted ? ", after the seasonality step" : ""), { x: width - pad, y: 30, "text-anchor": "end" });
+    text((state.span ? "time steps " + whole.format(state.span[0]) + "–" + whole.format(state.span[1]) + " of " : "") + whole.format(r.length) + " points"
+      + ($("adjusted").checked && r.adjusted ? ", after the seasonality step" : ""), { x: width - pad, y: 30, "text-anchor": "end" });
     const body = svg("g", { transform: "translate(" + pad + "," + head + ")" }, out);
     while (copy.firstChild) body.appendChild(copy.firstChild);
     const gate = r.gate_threshold === null ? "gate off" : "gate threshold " + number(r.gate_threshold, 2);
@@ -1032,7 +1457,7 @@ function copyButtons() {
 }
 
 async function start() {
-  $("values").addEventListener("input", () => { forget(); showCount(); });
+  $("values").addEventListener("input", () => { forget(); showCount(); link(); });
   $("file").addEventListener("change", (event) => { readFile(event.target.files[0]); event.target.value = ""; });
   $("column").addEventListener("change", (event) => { if (state.table) { useColumn(Number(event.target.value)); run(); } });
   $("run").addEventListener("click", run);
@@ -1051,7 +1476,11 @@ async function start() {
   wide.addEventListener("change", fit);
   fit();
   document.addEventListener("click", (event) => { if (!wide.matches && menu.open && !menu.contains(event.target)) menu.open = false; });
-  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !wide.matches) menu.open = false; });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (!wide.matches) menu.open = false;
+    expand(false);
+  });
   $("download").addEventListener("click", download);
   $("save-events").addEventListener("click", saveEvents);
   $("save-scores").addEventListener("click", saveScores);
@@ -1062,7 +1491,7 @@ async function start() {
     state.open = types.some((name) => !isOpen(name)) ? Object.fromEntries(types.map((name) => [name, true])) : {};
     draw();
   });
-  for (const input of document.querySelectorAll('input[name="events"], input[name="gate"], #deseasonalize, #contextual')) input.addEventListener("change", () => { showCode(); showAgain(); });
+  for (const input of document.querySelectorAll('input[name="events"], input[name="gate"], #deseasonalize, #contextual')) input.addEventListener("change", () => { showCode(); showAgain(); link(); });
   copyButtons();
   sketches();
 
@@ -1073,20 +1502,30 @@ async function start() {
   /* a file dropped beside the box must not replace the page */
   for (const name of ["dragover", "drop"]) window.addEventListener(name, (event) => event.preventDefault());
 
+  /* the chart: what is shown of the series, the whole screen, the link, the tip for a phone held upright */
   const box = $("chart");
-  box.addEventListener("keydown", (event) => {
-    if (!view) return;
-    const big = Math.max(1, Math.round(view.n / 20)), at = state.hover === null ? 0 : state.hover;
-    const moves = { ArrowLeft: at - (event.shiftKey ? big : 1), ArrowRight: at + (event.shiftKey ? big : 1), Home: 0, End: view.n - 1 };
-    if (event.key === "Escape") { point(null); return; }
-    if (!(event.key in moves)) return;
-    event.preventDefault();
-    point(moves[event.key]);
+  chartGestures(box);
+  stripGestures($("overview"));
+  $("zoom-in").addEventListener("click", () => zoomBy(0.5));
+  $("zoom-out").addEventListener("click", () => zoomBy(2));
+  $("zoom-reset").addEventListener("click", () => show(0, state.values.length - 1));
+  $("expand").addEventListener("click", () => expand(!$("chart-card").classList.contains("full")));
+  document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) expand(false); });
+  const sharing = coarse.matches && typeof navigator.share === "function";
+  $("copy-link").dataset.label = $("copy-link").textContent = sharing ? "Share link" : "Copy link";
+  $("copy-link").addEventListener("click", shareLink);
+  $("turn-hide").addEventListener("click", () => { remember("turn", "seen"); showTip(); });
+  window.matchMedia("(orientation: landscape)").addEventListener("change", (event) => {
+    if (event.matches && coarse.matches && state.result) { remember("turn", "seen"); showTip(); }     /* the phone was turned: the tip has done its work */
   });
-  box.addEventListener("focus", () => { if (view && state.hover === null) point(0); });
-  box.addEventListener("blur", () => point(null));
   let frame = 0;
-  new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(draw); }).observe(box);
+  const again = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(draw); });
+  again.observe(box);
+  again.observe($("overview"));
+  /* over the whole screen the chart also follows the height of the window */
+  window.addEventListener("resize", () => {
+    if ($("chart-card").classList.contains("full")) { cancelAnimationFrame(frame); frame = requestAnimationFrame(draw); }
+  });
 
   try {
     const response = await fetch("api/info");
@@ -1098,7 +1537,8 @@ async function start() {
   examples.forEach(exampleCard);
   $("examples-block").hidden = !examples.length;
   showCount();
-  /* A link can carry the choices: ?example=2&events=cnn_bilstm&gate=balanced&contextual=1&seasonality=0&at=385 */
+  /* A link can carry the choices, and on an example the part of the chart and the place of the readout:
+     ?example=2&events=cnn_bilstm&gate=balanced&contextual=1&seasonality=0&from=300&to=450&at=385 */
   const query = new URLSearchParams(location.search);
   for (const name of ["events", "gate"]) if (query.get(name)) choose(name, query.get(name));
   if (query.get("contextual") === "1") $("contextual").checked = true;
@@ -1107,7 +1547,9 @@ async function start() {
   const asked = query.get("example");
   if (asked !== null && /^\d+$/.test(asked) && Number(asked) >= 1 && Number(asked) <= examples.length) {
     await loadExample(Number(asked) - 1);
-    if (/^\d+$/.test(query.get("at") || "")) point(Number(query.get("at")));
+    const given = (name) => (/^\d+$/.test(query.get(name) || "") ? Number(query.get(name)) : null);
+    if (state.result && given("from") !== null && given("to") !== null && given("to") > given("from")) show(given("from"), given("to"));
+    if (state.result && given("at") !== null) { state.held = true; point(given("at")); }
   }
 }
 

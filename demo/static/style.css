@@ -59,7 +59,8 @@
 .c-contextual_anomaly { --c: var(--series-6); }
 
 * { box-sizing: border-box; }
-html { background: #f9f9f9; }
+html { background: #f9f9f9; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html.locked { overflow: hidden; }
 @media (prefers-color-scheme: dark) { html { background: #0b0b0b; } }
 body { margin: 0; }
 .page {
@@ -70,6 +71,8 @@ body { margin: 0; }
 p { margin: 0; }
 a { color: inherit; }
 [hidden] { display: none !important; }
+button, label, summary, a { -webkit-tap-highlight-color: transparent; }
+button { touch-action: manipulation; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -112,13 +115,14 @@ h2 { font-size: 18px; line-height: 1.3; font-weight: 650; letter-spacing: -0.012
 .eyebrow { display: block; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); margin: 0 0 8px; }
 
 /* ---------- series ---------- */
-.examples { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 24px; }
+/* the cards come a moment after the page: their place is kept, so that nothing below them jumps when they arrive */
+.examples { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 24px; min-height: 343px; }
 .example {
   display: flex; flex-direction: column; gap: 1px; text-align: left; height: auto; min-width: 0; padding: 10px 12px 11px;
   font: inherit; color: inherit; background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: 12px; cursor: pointer;
   transition: border-color 120ms, box-shadow 120ms, transform 120ms;
 }
-.example:hover { border-color: var(--text-secondary); transform: translateY(-1px); box-shadow: var(--shadow); }
+@media (hover: hover) { .example:hover { border-color: var(--text-secondary); transform: translateY(-1px); box-shadow: var(--shadow); } }
 .example[aria-pressed="true"] { border-color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--text-primary); }
 .spark { display: block; width: 100%; height: 40px; overflow: visible; }
 .spark-line { fill: none; stroke: var(--series-ink); stroke-width: 1.25; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
@@ -176,7 +180,7 @@ legend { margin-bottom: 8px; }
 .segmented span:hover { color: var(--text-primary); }
 .segmented input:checked + span { background: var(--text-primary); color: var(--surface-1); font-weight: 600; }
 .segmented input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
-.segmented small { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; opacity: 0.75; margin-left: 2px; }
+.segmented small { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; margin-left: 2px; }
 .switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
 .switch.small { font-weight: 500; font-size: 13.5px; }
 .switch input { position: absolute; opacity: 0; pointer-events: none; }
@@ -216,6 +220,9 @@ button.quiet:hover { background: var(--hover); }
 button.quiet:disabled { color: var(--text-secondary); opacity: 0.6; background: var(--surface-1); }
 button.link-button { height: 30px; padding: 0 4px; border: 0; background: none; color: var(--text-secondary); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 button.link-button:hover { color: var(--text-primary); }
+button.icon { display: inline-grid; place-items: center; width: 36px; padding: 0; }
+button.with-icon { display: inline-flex; align-items: center; gap: 8px; }
+button.quiet svg, .turn svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .tools-label { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); }
 .status { font-size: 14px; color: var(--text-secondary); min-width: 0; }
@@ -240,7 +247,7 @@ button.link-button:hover { color: var(--text-primary); }
 .toast-time { font-variant-numeric: tabular-nums; opacity: 0.7; white-space: nowrap; }
 
 /* ---------- decision ---------- */
-.verdict, .chart { scroll-margin-top: 76px; }
+.verdict, .chart, .view { scroll-margin-top: 76px; }
 .verdict { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px 40px; align-items: center; padding: 28px; }
 .verdict-text { font-size: clamp(30px, 4.2vw, 44px); line-height: 1.08; font-weight: 700; letter-spacing: -0.026em; }
 .verdict-text.long { font-size: clamp(24px, 3.1vw, 32px); line-height: 1.14; letter-spacing: -0.02em; }
@@ -295,7 +302,39 @@ button.link-button:hover { color: var(--text-primary); }
 .step.decided .step-no { background: var(--text-primary); border-color: var(--text-primary); color: var(--surface-1); }
 
 /* ---------- chart ---------- */
-.chart { position: relative; width: 100%; outline-offset: 4px; }
+/* what is shown of the series: the zoom buttons, the line that says which part, the whole screen, and the strip */
+.view { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 0 0 12px; }
+.zoom { display: flex; gap: 6px; }
+.view-range { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+button.quiet svg.when-on, .full button.quiet svg.when-off { display: none; }
+.full button.quiet svg.when-on { display: block; }
+.overview {
+  flex: 0 0 100%; height: 40px; overflow: hidden; background: var(--well); border: 1px solid var(--border); border-radius: 8px;
+  cursor: grab; touch-action: pan-y; -webkit-user-select: none; user-select: none;
+}
+.overview.held { cursor: grabbing; }
+.overview svg { display: block; width: 100%; height: 100%; }
+.strip-lit { fill: var(--surface-1); }
+.strip-line { fill: none; stroke: var(--series-ink); stroke-width: 1; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.strip-mark { fill: var(--c); }
+.strip-shade { fill: var(--well); opacity: 0.74; }
+.strip-frame { fill: none; stroke: var(--text-primary); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.strip-grip { fill: var(--text-primary); stroke: var(--surface-1); stroke-width: 1; cursor: ew-resize; }
+.turn {
+  display: none; align-items: center; gap: 10px; margin: 0 0 12px; padding: 4px 4px 4px 12px; font-size: 13.5px;
+  background: var(--well); border: 1px solid var(--border-strong); border-radius: 12px;
+}
+.turn p { flex: 1; min-width: 0; }
+.turn > svg { flex: none; width: 22px; height: 22px; animation: tilt 2.8s ease-in-out 1s 3; }
+.turn button { border-color: transparent; background: none; }
+@keyframes tilt { 0%, 100% { transform: rotate(0); } 35%, 70% { transform: rotate(-90deg); } }
+@media (orientation: portrait) and (max-width: 600px) and (pointer: coarse) { .turn { display: flex; } }
+.chart-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+.chart {
+  position: relative; width: 100%; outline-offset: 4px;
+  touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+}
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 .chart text { font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--text-secondary); }
 .chart .tick { font-variant-numeric: tabular-nums; }
@@ -320,6 +359,7 @@ button.link-button:hover { color: var(--text-primary); }
 .cross { stroke: var(--text-secondary); stroke-width: 1; }
 .cursor { fill: var(--series-ink); stroke: var(--surface-1); stroke-width: 2; }
 .hit { fill: transparent; cursor: crosshair; }
+.brush { fill: var(--accent); opacity: 0.16; }
 
 .panels { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }
 .panel-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -338,7 +378,8 @@ button.link-button:hover { color: var(--text-primary); }
 
 .tooltip {
   position: absolute; z-index: 2; pointer-events: none; min-width: 170px; max-width: 280px;
-  background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-1) 90%, transparent); color: var(--text-primary); border: 1px solid var(--border); border-radius: 10px;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16); padding: 8px 10px; font-size: 12px; line-height: 1.5;
 }
 .tip-head { color: var(--text-secondary); margin-bottom: 2px; }
@@ -383,6 +424,21 @@ h3 { margin: 0 0 3px; font-size: 14px; line-height: 1.35; font-weight: 600; }
 .lost { padding-top: 72px; padding-bottom: 96px; }
 .lost .lead { margin-bottom: 26px; }
 
+/* ---------- the chart over the whole screen ---------- */
+.card.full {
+  --side: 16px;
+  position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; margin: 0; padding: 12px var(--side) 16px;
+  border: 0; border-radius: 0; box-shadow: none; overflow: hidden auto; overscroll-behavior: contain; animation: none;
+}
+.card.full .chart-name, .card.full .chart-foot, .card.full #chart-note, .card.full .turn { display: none; }
+.card.full .card-head { margin: 0; }
+.card.full #adjusted-field { margin-bottom: 10px; }
+.card.full .view { order: -1; }
+.card.full .chart { flex: none; }
+@media (min-height: 560px) {       /* with room to spare, the controls stay in sight while the panels scroll */
+  .card.full .view { position: sticky; top: -12px; z-index: 3; margin: -12px calc(-1 * var(--side)) 12px; padding: 12px var(--side) 10px; background: var(--surface-1); border-bottom: 1px solid var(--border); }
+}
+
 .stale { opacity: 0.45; transition: opacity 120ms; }
 .fresh { animation: rise 260ms ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
@@ -392,6 +448,7 @@ h3 { margin: 0 0 3px; font-size: 14px; line-height: 1.35; font-weight: 600; }
   .hero { grid-template-columns: minmax(0, 1fr); }
   .hero-art { display: none; }
   .examples { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  @media (max-width: 887px) { .examples { min-height: 463px; } }          /* four cards in a row */
   .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .step + .step::before { display: none; }
 }
@@ -421,6 +478,7 @@ h3 { margin: 0 0 3px; font-size: 14px; line-height: 1.35; font-weight: 600; }
     display: flex; overflow-x: auto; scroll-snap-type: x proximity; margin: 0 -18px 12px; padding: 2px 18px 10px; scroll-padding-left: 18px;
     scrollbar-width: thin; -webkit-overflow-scrolling: touch;
   }
+  .examples { min-height: 203px; }
   .example { flex: 0 0 142px; scroll-snap-align: start; }
   .drop { min-height: 104px; padding: 14px; }
   .drop svg { display: none; }
@@ -433,6 +491,20 @@ h3 { margin: 0 0 3px; font-size: 14px; line-height: 1.35; font-weight: 600; }
   .step-no { grid-row: span 2; align-self: start; margin: 0; }
   .step-what { display: none; }
   .step-out { grid-column: 2; margin-top: 1px; padding-top: 0; border-top: 0; font-size: 13.5px; }
+  /* the names of the score panels are one row that slides sideways, like the examples */
+  .panels { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; margin-bottom: 12px; }
+  .panel-chips { grid-column: 1 / -1; grid-row: 2; flex-wrap: nowrap; overflow-x: auto; margin: 0 -18px; padding: 2px 18px 4px; scroll-padding-left: 18px; scrollbar-width: none; }
+  .panel-chips::-webkit-scrollbar { display: none; }
+  .chip-toggle { flex: none; }
+  #panels-all { grid-column: 2; grid-row: 1; justify-self: end; margin: -6px 0; }
+  /* the zoom buttons and the whole screen on one line, the strip under them, then the line that says which part is shown */
+  .zoom { margin-right: auto; }
+  .view-range { order: 5; flex: 0 0 100%; margin-top: -4px; }
+  .card.full { --side: 12px; }
+  .tooltip { min-width: 0; padding: 6px 9px; }
+  .table-wrap { margin: 0 -18px; }
+  th:first-child, td:first-child { padding-left: 18px; }
+  th:last-child, td:last-child { padding-right: 18px; }
 }
 /* a finger needs about 44 px, and a field under 16 px makes an iPhone zoom into the page */
 @media (max-width: 760px), (pointer: coarse) {
@@ -444,15 +516,30 @@ h3 { margin: 0 0 3px; font-size: 14px; line-height: 1.35; font-weight: 600; }
   .track::after { width: 24px; height: 24px; }
   .switch input:checked + .track::after { transform: translateX(18px); }
   button.quiet, button.link-button, .chip-toggle { height: 44px; }
+  button.icon { width: 44px; }
+  .overview { height: 48px; }
+  .turn button.icon { width: 40px; height: 40px; }
   button.copy { height: 38px; }
   .chip-toggle { padding: 0 14px; }
   .toast button { height: 40px; }
 }
 @media (max-width: 480px) {
   .term.wide { grid-column: auto; }
+  #expand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #expand { width: 44px; padding: 0; justify-content: center; }
+  .full #expand { width: auto; padding: 0 14px; }
+  .full #expand span { position: static; width: auto; height: auto; clip-path: none; }
   .toast { bottom: 14px; width: auto; left: 14px; right: 14px; transform: none; justify-content: space-between; }
   .toast-words { flex: 1; }
   .loaded { flex-direction: column; align-items: flex-start; gap: 6px; }
+}
+/* a phone on its side: the height is for the page, so the bar at the top scrolls away with it */
+@media (max-height: 500px) and (orientation: landscape) {
+  .top { position: static; }
+  .verdict, .chart, .view { scroll-margin-top: 10px; }
+  .card.full { padding-top: 8px; }
+  .card.full .view { margin-bottom: 8px; }
+  .card.full .panels { order: 4; margin: 14px 0 0; }        /* the names of the panels come after the chart */
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }

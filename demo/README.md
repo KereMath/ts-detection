@@ -20,7 +20,7 @@ In a clone of the repository the page uses `weights/` and offers the ten example
 | `TSDETECT_DEMO_DEVICE` | `cpu` | `cuda` to use a GPU |
 | `TSDETECT_DEMO_RATE` | 30 | requests per minute for one client |
 | `TSDETECT_DEMO_WAITING` | 4 | requests that may wait for the networks at the same time |
-| `TSDETECT_DEMO_TRUST_PROXY` | off | `1` behind a reverse proxy: the client address comes from `X-Forwarded-For` |
+| `TSDETECT_DEMO_TRUST_PROXY` | off | `1` behind a reverse proxy: the client address comes from `X-Forwarded-For`, and `X-Forwarded-Proto` says whether the visit came over HTTPS |
 | `TSDETECT_DEMO_URL` | not set | public address of the page, such as `https://www.example.org`: it goes into the link preview, and a visit to the same name without `www.` is sent there. Without it the preview uses the name the request was sent to |
 | `TSDETECT_DEMO_WARM` | on | `0`: the answers of the example series are not computed when the page starts |
 
@@ -32,8 +32,12 @@ One series is analysed at a time, in one process. A series of 500 points takes a
 
 **Result.** The score of an event type has a panel of its own; a panel whose score stays under half of its threshold is folded to one row and can be opened. The chart can be saved as a PNG, the events and the scores per time step as CSV, the whole answer as JSON. The page also shows the Python code for the chosen settings.
 
+**Looking closer.** A stretch of the chart is zoomed into by dragging across it, by a pinch of two fingers, with Ctrl and the wheel, or with the `+` and `-` keys; a double click, two quick taps or the `0` key bring the whole series back. The strip above the chart shows the whole series with a frame around the part that is shown; the frame can be moved and its ends dragged. A row of the events table brings the chart to its event. The chart can be laid over the whole screen, and on a phone that is held upright the page says that the chart is wider with the phone turned.
+
 **Input.** Numbers written as `1.234,5` or `1,234.5` are read as such when every entry fits, and the page says how it read them. Entries that are not numbers can be skipped, and of a series longer than the limit the first or the last part can be analysed.
 
 **Waiting.** Series are analysed in the order they came. The page sends a ticket with a series (header `X-Ticket`); with it `/api/progress/<ticket>` says how many series are ahead or which step the detector is at, and `/api/stop/<ticket>` takes the series out of the line or ends its work at the next step. The page shows this while it waits, with a Stop button.
 
-A link can carry the choices: `?example=2&events=cnn_bilstm&gate=balanced&contextual=1&seasonality=0&at=385`.
+**Links.** The address of the page follows what it shows: the example, the choices, and on the chart of an example the part that is shown and the place of the readout, as in `?example=2&events=cnn_bilstm&gate=balanced&contextual=1&seasonality=0&from=300&to=450&at=385`. The chart of an example has a button that copies this link (on a phone it opens the share sheet). A series that a visitor brought is not kept, so its link carries the choices only.
+
+**Headers.** Every answer carries a content security policy that allows nothing from other sites and nothing inline. An answer that went out over HTTPS also carries `Strict-Transport-Security` for one year, for the name of the page only.

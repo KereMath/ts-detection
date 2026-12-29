@@ -59,6 +59,9 @@ HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
 }
+# Sent with every answer that went out over HTTPS: for a year the browser asks for this name over HTTPS only. The other
+# names of the domain are not included: they can belong to other servers, such as the one for mail.
+HTTPS_ONLY = "max-age=31536000"
 # What a link to the page shows where it is shared. These tags need the full address of the page, so they are written here.
 PREVIEW = """<link rel="canonical" href="{address}/">
 <meta property="og:url" content="{address}/">
@@ -455,6 +458,13 @@ def public_address(request):
     return f"{scheme}://{host.lower()}"
 
 
+def over_https(request):
+    """Whether the visitor reached the page over HTTPS: said by the proxy in front of it when there is one."""
+    if os.environ.get("TSDETECT_DEMO_TRUST_PROXY") == "1" and request.headers.get("x-forwarded-proto") in ("http", "https"):
+        return request.headers["x-forwarded-proto"] == "https"
+    return request.url.scheme == "https"
+
+
 def with_www(request):
     """The same address with "www.", when the page was asked for under the name of TSDETECT_DEMO_URL without it."""
     fixed = fixed_address()
@@ -473,6 +483,8 @@ async def guard(request, call_next):
     else:
         response = await call_next(request)
     response.headers.update(HEADERS)
+    if over_https(request):
+        response.headers["Strict-Transport-Security"] = HTTPS_ONLY
     if "/static/" in request.url.path:           # the page and its files are checked again on every visit, so they stay in step
         response.headers["Cache-Control"] = "no-cache"
     return response
