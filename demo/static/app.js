@@ -333,7 +333,7 @@ function ticket() {
 
 /* What the server says about a series on its way, in words: its place in the line or the step it is at. The steps
    are the ones the detector takes for the options that were sent, in the order it takes them. */
-function standing(where, asked) {
+function standing(where, asked, seconds) {
   if (where.stage === "waiting") {
     return { main: "Waiting in line", sub: where.ahead > 0 ? where.ahead + " series ahead of yours" : "Yours is next" };
   }
@@ -352,7 +352,9 @@ function standing(where, asked) {
   };
   return {
     main: "Step " + (at + 1) + " of " + plan.length + ": " + words[where.stage],
-    sub: where.stage === "seasonality" ? "Looking for a repeating cycle; most of the wait is here" : "",
+    sub: where.stage !== "seasonality" ? ""
+      : seconds < 30 ? "Looking for a repeating cycle; most of the wait is here"
+        : "A long series with a strong cycle can take minutes; Stop ends it",
   };
 }
 
@@ -389,12 +391,12 @@ async function run() {
   $("stop").hidden = false;
   for (const id of ["verdict", "result"]) $(id).classList.add("stale");
   const long = values.length > 2000;
-  setStatus(long ? "A long series can take up to half a minute." : "");
+  setStatus(long ? "A long series usually takes 5 to 30 seconds; one with a strong cycle can take minutes." : "");
   /* the wait is shown wherever the page is scrolled to: the step, the seconds that have passed, and a way out */
   const started = performance.now();
   const points = whole.format(values.length) + " points";
   $("toast-text").textContent = "Analyzing " + points;
-  $("toast-sub").textContent = long ? "Up to half a minute" : "";
+  $("toast-sub").textContent = long ? "Usually 5 to 30 seconds" : "";
   $("toast-time").textContent = "";
   const waiting = setTimeout(() => { $("toast").hidden = false; }, 400);
   const clock = setInterval(() => { $("toast-time").textContent = Math.round((performance.now() - started) / 1000) + " s"; }, 250);
@@ -405,7 +407,7 @@ async function run() {
     looking = true;
     try {
       const response = await fetch("api/progress/" + here.ticket);
-      const words = response.ok ? standing(await response.json(), asked) : null;
+      const words = response.ok ? standing(await response.json(), asked, (performance.now() - started) / 1000) : null;
       if (words && live === here) {
         $("toast-text").textContent = words.main;
         $("toast-sub").textContent = words.sub || points;
