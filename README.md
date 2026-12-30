@@ -77,6 +77,8 @@ Python 3.10 or newer. A GPU is not needed for inference. The CNN–BiLSTM event 
 
 ## Use
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/KereMath/ts-detection/blob/main/notebooks/quickstart.ipynb) A notebook that runs in the browser: one series, several series, your own CSV file.
+
 ```python
 import numpy as np
 from tsdetect import Detector
@@ -273,6 +275,7 @@ tsdetect/            the package
 weights/             5 + 3 networks (safetensors), config.json, model card
 scripts/             predict, reproduce, train_unet, train_gate, evaluate, push_to_hub
 examples/            ten example series and a quick-start script
+notebooks/           the same quick start as a notebook, for Colab
 demo/                a web page for the detector
 tests/               the released weights and the CNN–BiLSTM models against reference outputs, the location measures, the demo page
 ```
