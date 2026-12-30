@@ -56,6 +56,8 @@ The six CNN–BiLSTM event models are also archived on Zenodo (`ts-detection-eve
 
 ## Use
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/KereMath/ts-detection/blob/main/notebooks/quickstart.ipynb) A notebook that runs in the browser: one series, several series, your own CSV file.
+
 ```bash
 pip install tsdetect
 ```
