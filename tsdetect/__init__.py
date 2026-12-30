@@ -2,7 +2,7 @@
 from .labels import BASE_TYPES, EVENT_TYPES
 
 __all__ = ["Detector", "Event", "Result", "StationarityClassifier", "StationarityResult", "BASE_TYPES", "EVENT_TYPES"]
-__version__ = "1.1.3"
+__version__ = "1.1.4"
 
 
 def __getattr__(name):
