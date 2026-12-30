@@ -16,16 +16,23 @@ Settings (environment variables):
     TSDETECT_DEMO_WARM          "0": the answers of the example series are not computed when the page starts
     TSDETECT_DEMO_ANALYTICS     token of the site at Cloudflare Web Analytics: the page then counts its visits there
     TSDETECT_DEMO_INDEXNOW      key of the site for IndexNow: it is served at /<key>.txt, as that protocol asks
+    TSDETECT_DEMO_RATINGS       a file: the ratings that visitors give are kept there (SQLite); with DATABASE_URL set to a
+                                PostgreSQL address they are kept in that database. With neither the page asks for none
+    TSDETECT_DEMO_RATINGS_KEY   a secret of 32 characters or more: who sends it reads the ratings at /api/ratings.
+                                Not set: that address does not exist
 
 One series is analysed at a time, the others wait in the order they came. A page that sends a ticket with its
 series (header X-Ticket) can ask where the series stands (/api/progress/<ticket>) and can give it up
 (/api/stop/<ticket>). The series are processed in memory; they are not stored and not logged.
 The answers of the ten example series are kept, so an example is computed once; a visitor's own series never is.
+The one exception is a series that its visitor sends with a rating (/api/rate): see ratings.py.
 Text files are read in the browser. Excel, Parquet and NumPy files are read by read_file.py in a process of its own.
 """
 import argparse
 import hashlib
+import hmac
 import html
+import importlib.util
 import json
 import os
 import re
@@ -43,7 +50,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import tsdetect
@@ -81,6 +88,7 @@ VISITS = ("""<script type="module" src="https://static.cloudflareinsights.com/be
           """data-cf-beacon='{{"token": "{token}", "spa": false}}'></script>""")
 VISITS_POLICY = "; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com"
 VISITS_NOTE = " Visits are counted with Cloudflare Web Analytics, which sets no cookies."
+RATINGS_NOTE = " The one exception is a series that you choose to send with a rating; ratings are stored without your address."
 # What the page is, said to search engines as structured data (schema.org). It is a block of data, not a script that runs.
 ABOUT = {
     "@context": "https://schema.org", "@type": "WebApplication", "name": "ts-detection",
@@ -101,6 +109,18 @@ ABOUT = {
 
 def setting(name, default):
     return int(os.environ.get("TSDETECT_DEMO_" + name, default))
+
+
+def beside(name):
+    """A module that lies beside this file, loaded from its path, so that the page starts from any directory."""
+    spec = importlib.util.spec_from_file_location("tsdetect_demo_" + name, HERE / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ratings = beside("ratings")
+RATINGS = ratings.Store.from_environment()            # None: the page asks for no ratings
 
 
 class Stopped(Exception):
@@ -306,6 +326,36 @@ class Query(BaseModel):
     gate: Literal["default", "balanced", "off"] = "default"
     events: Literal["unet", "cnn_bilstm"] = "unet"
     contextual: bool = False
+
+
+class Answered(BaseModel):
+    """What the answer that is rated said, as the page saw it."""
+    length: int = Field(ge=0, le=10_000_000)
+    example: int | None = Field(None, ge=0, le=1000)
+    deseasonalize: bool = True
+    gate: Literal["default", "balanced", "off"] = "default"
+    events: Literal["unet", "cnn_bilstm"] = "unet"
+    contextual: bool = False
+    base: str = Field("", max_length=40)
+    stationary: bool = False
+    found: dict[str, int] = Field(default_factory=dict)           # event type -> how many of it
+    seasonal_periods: list[int] = Field(default_factory=list, max_length=16)
+    gate_fired: bool = False
+    gate_score: float | None = None
+    seconds: float | None = None
+
+
+class Rating(BaseModel):
+    """What a visitor says about one result. `id` is made by the page for that result: sent again, it replaces what it
+    said before. `values` is the series, and it is there only when the visitor ticked the box that sends it."""
+    id: str = Field(pattern=r"^[A-Za-z0-9-]{16,64}$")
+    result: int | None = Field(None, ge=1, le=5)
+    site: int | None = Field(None, ge=1, le=5)
+    wrong: list[Literal["base", "extra_event", "missed_event", "place", "stationarity", "cycle"]] = Field(default_factory=list, max_length=6)
+    note: str = Field("", max_length=500)
+    lang: Literal["en", "tr"] = "en"
+    answer: Answered | None = None
+    values: list[float] | None = None
 
 
 def client_of(request):
@@ -554,6 +604,7 @@ def page(request: Request):
     token = visits_token()
     text = (HERE / "static" / "index.html").read_text(encoding="utf-8").replace("<!--preview-->", tags)
     text = text.replace("<!--visits-->", VISITS.format(token=token) if token else "")
+    text = text.replace("<!--ratings-note-->", RATINGS_NOTE if RATINGS is not None else "")
     body = text.replace("<!--visits-note-->", VISITS_NOTE if token else "").encode("utf-8")
     headers = {"Cache-Control": "no-cache", "ETag": '"' + hashlib.sha256(body).hexdigest()[:32] + '"'}
     if token:
@@ -603,6 +654,7 @@ def info():
         "base_types": list(BASE_TYPES),
         "event_types": list(EVENT_TYPES) + [CONTEXTUAL],
         "max_upload": MAX_UPLOAD,
+        "ratings": RATINGS is not None,
         "formats": ["csv", "txt", "tsv"] + [name.lstrip(".") for name in READABLE],
         "examples": [{"id": j, "length": len(series[j]), "truth": item["truth"], "preview": preview(series[j]),
                       "name": series_name(item["truth"]["base"], item["truth"]["events"], item["truth"]["seasonal_periods"])}
@@ -641,6 +693,51 @@ def predict(query: Query, request: Request):
     ticket = request.headers.get("x-ticket", "")
     body, kept = answer(query, ticket=ticket if TICKET.fullmatch(ticket) else None)
     return Response(body, media_type="application/json", headers={"X-Answer": "kept"} if kept else None)
+
+
+@app.post("/api/rate")
+def rate(rating: Rating, request: Request):
+    """A visitor's marks for one result and for the page. Nothing about the visitor is stored with them."""
+    LIMITER.check(client_of(request))
+    if RATINGS is None:
+        raise HTTPException(503, "Ratings are not kept here.")
+    if rating.result is None and rating.site is None:
+        raise HTTPException(422, "A rating needs at least one mark.")
+    answered = rating.answer.model_dump() if rating.answer else None
+    if answered and not set(answered["found"]) <= set(EVENT_TYPES) | {CONTEXTUAL}:
+        raise HTTPException(422, "The rating names an event type that does not exist.")
+    values = rating.values
+    if values is not None and not (MIN_POINTS <= len(values) <= setting("MAX_POINTS", 10000) and np.isfinite(values).all()):
+        raise HTTPException(422, "The series cannot be stored as it is.")
+    try:
+        RATINGS.save({"id": rating.id, "result_stars": rating.result, "site_stars": rating.site, "wrong": rating.wrong or None,
+                      "note": rating.note.strip(), "summary": answered, "lang": rating.lang, "version": tsdetect.__version__,
+                      "series": values})
+    except ratings.Full:
+        raise HTTPException(429, "There are enough ratings for today. Thank you.") from None
+    except Exception:
+        raise HTTPException(503, "The rating could not be saved. Try again in a moment.") from None
+    return Response(status_code=204)
+
+
+def ratings_key():
+    key = os.environ.get("TSDETECT_DEMO_RATINGS_KEY", "").strip()
+    return key if len(key) >= 32 else ""
+
+
+@app.get("/api/ratings")
+def read_ratings(request: Request, rows: int = 0, series: bool = False):
+    """The ratings, for who holds the key: how many there are and, with `rows`, the latest of them (with `series`, the
+    series that were sent too). Without the key the address answers as one that does not exist."""
+    LIMITER.check(client_of(request))
+    key, given = ratings_key(), request.headers.get("authorization", "")
+    if RATINGS is None or not key or not hmac.compare_digest(given.encode("utf-8"), ("Bearer " + key).encode("utf-8")):
+        raise HTTPException(404, "Not Found")
+    try:
+        body = {"summary": RATINGS.summary(), "rows": RATINGS.rows(min(rows, 100000), series=series) if rows > 0 else []}
+    except Exception:
+        raise HTTPException(503, "The ratings could not be read.") from None
+    return JSONResponse(body, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/progress/{ticket}")

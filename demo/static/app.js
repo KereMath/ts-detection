@@ -26,6 +26,14 @@ const state = {
 };
 const LEAST = 12;     // the chart never shows fewer time steps than this
 const coarse = window.matchMedia("(pointer: coarse)");
+/* The words of the page. The page in another language loads a table of its words before this file; what the table
+   does not hold is said in English. A word that depends on numbers or names is a function of them in the table. */
+const TR = document.documentElement.lang === "tr";
+const WORDS = window.TEXTS || null;
+function t(key, english, ...parts) {
+  const own = WORDS ? WORDS[key] : undefined;
+  return own === undefined || own === null ? english : typeof own === "function" ? own(...parts) : own;
+}
 
 const $ = (id) => document.getElementById(id);
 function html(tag, className, text, parent) {
@@ -438,6 +446,7 @@ async function run() {
     state.span = state.fine = null;
     state.open = {};
     $("adjusted").checked = false;
+    freshRating();
     render();
     showAgain();
     link();
@@ -614,6 +623,7 @@ function render() {
     + " The strip above the chart is the whole series: the frame on it is the part that is shown, and it can be dragged.";
   $("copy-link").hidden = !state.asked.example;
   showTip();
+  showRate();
 
   /* one button per event type above the chart: it opens or folds the panel of that type */
   const chips = $("panel-chips"), types = ORDER.filter((name) => r.probabilities[name]);
@@ -1291,6 +1301,130 @@ function recall(name) { try { return localStorage.getItem("ts-detection." + name
 function remember(name, value) { try { localStorage.setItem("ts-detection." + name, value); } catch (error) { /* a browser that keeps nothing */ } }
 function showTip() { $("turn").hidden = !state.result || recall("turn") === "seen"; }
 
+/* ---------- the rating of a result and of the page ---------- */
+
+/* Two rows of five stars. A star that is chosen is sent at once; what was wrong, a note and, only with the visitor's
+   tick, the series go with the Send button. The server stores nothing about the visitor with them. The mark of a result
+   and the mark of the page are two ratings: every result has its own, the page has one that a later mark replaces. */
+const STAR = "M12 2.8l2.83 5.74 6.33.92-4.58 4.47 1.08 6.31L12 17.26l-5.66 2.98 1.08-6.31L2.84 9.46l6.33-.92z";
+const marks = {};         // the rows of stars: the group, the word beside it, the words of the five stars, the star that is chosen
+let rating = null;        // the name of the rating of the result on the page, made once for every result
+
+function light(kind, preview) {
+  const row = marks[kind], upTo = preview || row.value;
+  [...row.box.children].forEach((star, k) => {
+    star.classList.toggle("lit", k < upTo);
+    star.setAttribute("aria-checked", String(k + 1 === row.value));
+    star.tabIndex = k + 1 === (row.value || 1) ? 0 : -1;
+  });
+  row.word.textContent = upTo ? row.words[upTo - 1] : "";
+}
+
+function starRow(kind, words) {
+  const box = $("rate-" + kind), row = marks[kind] = { box, word: $("rate-" + kind + "-word"), words, value: 0 };
+  for (let k = 1; k <= 5; k++) {
+    const star = html("button", null, null, box);
+    star.type = "button";
+    star.setAttribute("role", "radio");
+    star.setAttribute("aria-label", t("rate.star", k + " of 5: " + words[k - 1], k, words[k - 1]));
+    svg("path", { d: STAR }, svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, star));
+    star.addEventListener("click", () => rated(kind, k));
+    star.addEventListener("pointerenter", (event) => { if (event.pointerType === "mouse") light(kind, k); });
+  }
+  box.addEventListener("pointerleave", () => light(kind));
+  box.addEventListener("keydown", (event) => {
+    const moves = { ArrowRight: row.value + 1, ArrowUp: row.value + 1, ArrowLeft: row.value - 1, ArrowDown: row.value - 1, Home: 1, End: 5 };
+    if (!(event.key in moves)) return;
+    event.preventDefault();
+    rated(kind, Math.max(1, Math.min(5, moves[event.key])));
+  });
+  light(kind);
+}
+
+function rated(kind, value) {
+  marks[kind].value = value;
+  light(kind);
+  marks[kind].box.children[value - 1].focus({ preventScroll: true });
+  if (kind === "result") $("rate-more").hidden = value > 3;
+  if (kind === "site") sendRating(false, true); else sendRating(false);
+}
+
+/* A new result: its rating starts empty. The stars of the page stay as the visitor left them. */
+function freshRating() {
+  rating = { id: ticket() };
+  if (!marks.result) return;
+  marks.result.value = 0;
+  light("result");
+  $("rate-more").hidden = true;
+  for (const input of document.querySelectorAll('input[name="wrong"]')) input.checked = false;
+  $("rate-note").value = "";
+  $("rate-series").checked = false;
+  $("rate-status").textContent = "";
+  $("rate-status").classList.remove("error");
+}
+
+/* The result is rated on a series that the visitor brought: the answer to an example is known. The page is rated once;
+   a visitor who did so on an earlier visit is not asked again. */
+function showRate() {
+  const own = !state.asked.example, asked = recall("rated") === "1" && !marks.site.value;
+  $("rate-result-row").hidden = !own;
+  $("rate-site-row").hidden = asked;
+  $("rate").hidden = !state.info.ratings || (!own && asked);
+}
+
+/* The name of the rating of the page: made once in this browser and kept there, so that a visitor who marks the page
+   again changes their mark and does not add a second one. It is not sent with the rating of a result. */
+function pageRating() {
+  let name = recall("rating");
+  if (!name || !/^[A-Za-z0-9-]{16,64}$/.test(name)) { name = ticket(); remember("rating", name); }
+  return name;
+}
+
+async function sendRating(all, ofPage) {
+  const r = state.result, was = state.asked, status = $("rate-status");
+  if (!r || !was || !rating) return;
+  const result = ofPage || was.example ? null : marks.result.value || null, site = ofPage ? marks.site.value || null : null;
+  if (!result && !site) return;
+  const low = result !== null && result <= 3, found = {};
+  for (const event of r.events) found[event.type] = (found[event.type] || 0) + 1;
+  const body = {
+    id: ofPage ? pageRating() : rating.id, result, site, lang: TR ? "tr" : "en",
+    wrong: low ? [...document.querySelectorAll('input[name="wrong"]:checked')].map((input) => input.value) : [],
+    note: low ? $("rate-note").value.slice(0, 500) : "",
+    answer: {
+      length: r.length, example: was.example ? was.example.id : null, deseasonalize: was.deseasonalize, gate: was.gate, events: was.events,
+      contextual: was.contextual, base: r.base, stationary: r.stationary, found, seasonal_periods: r.seasonal_periods,
+      gate_fired: r.gate_fired, gate_score: r.gate_score, seconds: r.seconds,
+    },
+    values: low && $("rate-series").checked ? state.values : null,
+  };
+  status.classList.remove("error");
+  status.textContent = t("rate.saving", "Saving…");
+  try {
+    const response = await fetch("api/rate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!response.ok) {
+      const said = await response.json().catch(() => ({}));
+      throw new Error(typeof said.detail === "string" ? fromServer(said.detail) : t("rate.failed", "The request failed (" + response.status + ").", response.status));
+    }
+    if (site) remember("rated", "1");
+    status.textContent = !all ? t("rate.saved", "Saved. Thank you.")
+      : body.values ? t("rate.sent.series", "Sent with your series. Thank you.") : t("rate.sent", "Sent. Thank you.");
+  } catch (error) {
+    status.classList.add("error");
+    status.textContent = t("rate.lost", "The rating was not saved. " + error.message, error.message);
+  }
+}
+
+/* What the server says when it refuses a request, in the words of the page. */
+function fromServer(text) {
+  const table = (WORDS && WORDS.server) || [];
+  for (const [pattern, say] of table) {
+    const found = pattern.exec(text);
+    if (found) return typeof say === "function" ? say(found) : say;
+  }
+  return text;
+}
+
 /* ---------- wiring ---------- */
 
 function save(name, blob) {
@@ -1494,6 +1628,9 @@ async function start() {
   for (const input of document.querySelectorAll('input[name="events"], input[name="gate"], #deseasonalize, #contextual')) input.addEventListener("change", () => { showCode(); showAgain(); link(); });
   copyButtons();
   sketches();
+  starRow("result", [t("rate.result.1", "Wrong"), t("rate.result.2", "Mostly wrong"), t("rate.result.3", "Partly right"), t("rate.result.4", "Mostly right"), t("rate.result.5", "Right")]);
+  starRow("site", [t("rate.site.1", "Poor"), t("rate.site.2", "Weak"), t("rate.site.3", "Fine"), t("rate.site.4", "Good"), t("rate.site.5", "Excellent")]);
+  $("rate-send").addEventListener("click", () => sendRating(true));
 
   const drop = $("drop");
   for (const name of ["dragenter", "dragover"]) drop.addEventListener(name, (event) => { event.preventDefault(); drop.classList.add("over"); });

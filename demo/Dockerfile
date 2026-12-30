@@ -18,7 +18,8 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.5"
 COPY pyproject.toml README.md MANIFEST.in ./
 COPY third_party ./third_party
 COPY tsdetect ./tsdetect
-RUN pip install -e . fastapi uvicorn openpyxl defusedxml xlrd pyarrow
+# psycopg: only for ratings kept in PostgreSQL (DATABASE_URL); it is not loaded otherwise.
+RUN pip install -e . fastapi uvicorn openpyxl defusedxml xlrd pyarrow "psycopg[binary]"
 
 COPY weights ./weights
 COPY examples ./examples

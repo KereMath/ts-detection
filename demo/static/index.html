@@ -267,6 +267,39 @@
         </div>
         <p class="hint" id="table-note"></p>
       </section>
+
+      <section class="card rate" id="rate" hidden aria-labelledby="rate-title">
+        <header class="card-head">
+          <h2 id="rate-title">Your rating</h2>
+          <p class="sub">Optional. It is stored without your address, and it shows where the detector goes wrong.</p>
+        </header>
+        <div class="rate-row" id="rate-result-row">
+          <p class="rate-q" id="rate-result-q">Is this result right?</p>
+          <div class="stars" id="rate-result" role="radiogroup" aria-labelledby="rate-result-q"></div>
+          <span class="stars-word" id="rate-result-word" aria-hidden="true"></span>
+        </div>
+        <div class="rate-more" id="rate-more" hidden>
+          <fieldset class="rate-parts">
+            <legend>What was wrong? <span>Optional.</span></legend>
+            <label><input type="checkbox" name="wrong" value="base"><span>The base type</span></label>
+            <label><input type="checkbox" name="wrong" value="extra_event"><span>An event that is not there</span></label>
+            <label><input type="checkbox" name="wrong" value="missed_event"><span>An event that was missed</span></label>
+            <label><input type="checkbox" name="wrong" value="place"><span>Where an event is</span></label>
+            <label><input type="checkbox" name="wrong" value="stationarity"><span>The stationarity answer</span></label>
+            <label><input type="checkbox" name="wrong" value="cycle"><span>The seasonal cycle</span></label>
+          </fieldset>
+          <label class="rate-note" for="rate-note">A note, if you like</label>
+          <textarea id="rate-note" rows="2" maxlength="500" autocomplete="off"></textarea>
+          <label class="rate-consent"><input type="checkbox" id="rate-series"><span>Send my series with this rating, so that the authors can look at it. It is stored only if you tick this.</span></label>
+          <button type="button" id="rate-send" class="quiet">Send</button>
+        </div>
+        <div class="rate-row" id="rate-site-row">
+          <p class="rate-q" id="rate-site-q">How was using the page?</p>
+          <div class="stars" id="rate-site" role="radiogroup" aria-labelledby="rate-site-q"></div>
+          <span class="stars-word" id="rate-site-word" aria-hidden="true"></span>
+        </div>
+        <p class="hint" id="rate-status" role="status" aria-live="polite"></p>
+      </section>
     </section>
 
     <section class="card" aria-labelledby="python-title">
@@ -276,7 +309,7 @@
       </header>
       <div class="code"><pre id="install-code">pip install tsdetect</pre><button type="button" class="quiet copy" data-copy="install-code">Copy</button></div>
       <div class="code"><pre id="python-code"></pre><button type="button" class="quiet copy" data-copy="python-code">Copy</button></div>
-      <p class="hint">The weights (about 320 MB) are downloaded from the Hugging Face Hub on first use and cached. A GPU is not needed. More in the <a href="https://github.com/KereMath/ts-detection#use">README</a>.</p>
+      <p class="hint">The weights (about 320 MB) are downloaded from the Hugging Face Hub on first use and cached. A GPU is not needed. More in the <a href="https://github.com/KereMath/ts-detection#use">README</a>, or run it in the browser with the <a href="https://colab.research.google.com/github/KereMath/ts-detection/blob/main/notebooks/quickstart.ipynb">Colab notebook</a>.</p>
     </section>
 
     <section class="card" aria-labelledby="names-title">
@@ -341,7 +374,7 @@
   </main>
 
   <footer class="foot">
-    <p>A series you bring is processed in memory and is not stored. The answers of the ten example series are kept, so they come at once. The networks were trained on synthetic data.<!--visits-note--></p>
+    <p>A series you bring is processed in memory and is not stored.<!--ratings-note--> The answers of the ten example series are kept, so they come at once. The networks were trained on synthetic data.<!--visits-note--></p>
   </footer>
 
   <div class="toast" id="toast" hidden>

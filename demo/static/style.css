@@ -544,3 +544,32 @@ h3 { margin: 0 0 3px; font-size: 14px; line-height: 1.35; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ---------- rating ---------- */
+.rate-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-height: 40px; }
+.rate-q { flex: 0 1 230px; font-weight: 600; }
+.stars { display: inline-flex; margin-left: -6px; }
+.stars button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: none; }
+.stars button svg { width: 24px; height: 24px; fill: none; stroke: var(--text-secondary); stroke-width: 1.5; stroke-linejoin: round; transition: transform 0.12s ease; }
+.stars button.lit svg { fill: var(--text-primary); stroke: var(--text-primary); }
+.stars button:active svg { transform: scale(0.88); }
+.stars-word { min-width: 10ch; font-size: 13.5px; color: var(--text-secondary); }
+.rate-more { margin: 10px 0 14px; padding: 16px 18px 18px; background: var(--well); border: 1px solid var(--border); border-radius: 12px; }
+.rate-parts { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
+.rate-parts legend { margin-bottom: 10px; padding: 0; font-weight: 600; }
+.rate-parts legend span { font-weight: 400; color: var(--text-secondary); }
+.rate-parts label, .rate-consent { display: inline-flex; align-items: flex-start; gap: 8px; font-size: 14px; cursor: pointer; }
+.rate-parts input, .rate-consent input { flex: none; width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--text-primary); }
+.rate-note { display: block; margin-bottom: 6px; font-size: 13.5px; color: var(--text-secondary); }
+#rate-note { display: block; min-height: 64px; font: inherit; font-size: 14px; background: var(--surface-1); }
+.rate-consent { display: flex; max-width: 72ch; margin: 12px 0 14px; font-size: 13.5px; color: var(--text-secondary); }
+#rate-status { min-height: 1.55em; margin-top: 10px; }
+#rate-status.error { padding-left: 10px; border-left: 3px solid var(--critical); color: var(--text-primary); }
+@media (max-width: 760px), (pointer: coarse) {
+  .stars button { width: 44px; height: 44px; }
+  .stars button svg { width: 28px; height: 28px; }
+  .rate-q { flex-basis: 100%; }
+  .rate-parts { flex-direction: column; gap: 12px; }
+  .rate-more { padding: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .stars button svg { transition: none; } }

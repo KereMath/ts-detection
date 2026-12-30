@@ -18,6 +18,9 @@ os.environ["TSDETECT_DEMO_WARM"] = "0"          # the page does not compute the 
 os.environ.pop("TSDETECT_DEMO_URL", None)
 os.environ.pop("TSDETECT_DEMO_ANALYTICS", None)
 os.environ.pop("TSDETECT_DEMO_INDEXNOW", None)
+os.environ.pop("TSDETECT_DEMO_RATINGS", None)        # no ratings are kept unless a test gives a place for them
+os.environ.pop("DATABASE_URL", None)
+os.environ.pop("TSDETECT_DEMO_RATINGS_KEY", None)
 
 
 def load(name):
@@ -151,6 +154,105 @@ def test_visits(client, monkeypatch):
         monkeypatch.setenv("TSDETECT_DEMO_ANALYTICS", wrong)
         page = client.get("/")
         assert "alert" not in page.text and "cloudflareinsights" not in page.text + page.headers["content-security-policy"]
+
+
+def rating(**changes):
+    body = {"id": "0123456789abcdef-0001", "result": 2, "site": 5, "wrong": ["base", "place"], "note": " the shift is later ", "lang": "en",
+            "answer": {"length": 120, "example": None, "deseasonalize": True, "gate": "default", "events": "unet", "contextual": False,
+                       "base": "stochastic_trend", "stationary": False, "found": {"mean_shift": 1}, "seasonal_periods": [12],
+                       "gate_fired": False, "gate_score": 0.12, "seconds": 0.4},
+            "values": None}
+    body.update(changes)
+    return body
+
+
+def test_ratings(client, monkeypatch, tmp_path):
+    # with no place to keep them, the page asks for none
+    page = client.get("/").text
+    assert client.get("/api/info").json()["ratings"] is False and demo.RATINGS_NOTE not in page and "<!--ratings-note-->" not in page
+    assert 'id="rate" hidden' in page and page.count('name="wrong"') == 6 and 'id="rate-series">' in page          # the box of the series starts empty
+    assert client.post("/api/rate", json=rating()).status_code == 503
+
+    store = demo.ratings.Store(path=str(tmp_path / "ratings.db"))
+    monkeypatch.setattr(demo, "RATINGS", store)
+    assert client.get("/api/info").json()["ratings"] is True and demo.RATINGS_NOTE in client.get("/").text
+    assert client.post("/api/rate", json=rating()).status_code == 204
+    (row,) = store.rows(series=True)
+    assert (row["id"], row["result_stars"], row["site_stars"], row["wrong"], row["note"]) == ("0123456789abcdef-0001", 2, 5, ["base", "place"], "the shift is later")
+    assert row["summary"]["base"] == "stochastic_trend" and row["summary"]["found"] == {"mean_shift": 1} and row["summary"]["seasonal_periods"] == [12]
+    assert row["lang"] == "en" and row["version"] == demo.tsdetect.__version__ and row["series"] is None and row["with_series"] is False
+    assert set(row) == set(demo.ratings.COLUMNS) | {"with_series"}                     # nothing about the visitor: no address, no browser
+    assert "testclient" not in str(row) and "127.0.0.1" not in str(row)
+
+    # the same rating again replaces what it said; a series that was sent stays when a later message comes without it
+    values = [float(v) for v in DATA["series_1"][:120]]
+    assert client.post("/api/rate", json=rating(result=1, values=values)).status_code == 204
+    assert client.post("/api/rate", json=rating(result=3, site=None, wrong=[], note="")).status_code == 204
+    (row,) = store.rows(series=True)
+    assert (row["result_stars"], row["site_stars"], row["wrong"], row["note"]) == (3, None, None, None) and row["series"] == values and row["created"] <= row["updated"]
+    assert client.post("/api/rate", json=rating(id="0123456789abcdef-0002", result=None, site=4, answer=None)).status_code == 204
+    assert store.summary()["ratings"] == 2 and store.summary()["mean_of_the_page"] == 4.0 and store.summary()["with_series"] == 1
+    assert [item["id"][-1] for item in store.rows()] == ["2", "1"] and "series" not in store.rows()[0]
+
+    # what is not a rating is refused, and nothing of it is written
+    for wrong in (rating(result=None, site=None), rating(id="short"), rating(id="0123456789abcdef; DROP"), rating(result=0), rating(site=6),
+                  rating(result=2.5), rating(note="x" * 501), rating(wrong=["everything"]), rating(lang="de"),
+                  rating(values=[1.0] * (demo.MIN_POINTS - 1)), rating(values=[1.0] * 10001), rating(values=["a"] * 100),
+                  rating(answer=dict(rating()["answer"], found={"no_such_event": 1})), rating(answer=dict(rating()["answer"], gate="open"))):
+        assert client.post("/api/rate", json=dict(wrong, id=wrong["id"] if wrong["id"] != rating()["id"] else "0123456789abcdef-0009")).status_code == 422, wrong
+    assert store.summary()["ratings"] == 2
+
+    # a day takes so many ratings and so many series; a rating that is already there can still be changed
+    monkeypatch.setattr(demo, "RATINGS", demo.ratings.Store(path=str(tmp_path / "ratings.db"), per_day=2, series_per_day=1))
+    assert client.post("/api/rate", json=rating(id="0123456789abcdef-0003")).status_code == 429
+    assert client.post("/api/rate", json=rating(id="0123456789abcdef-0002", result=None, site=5, answer=None)).status_code == 204
+    assert client.post("/api/rate", json=rating(id="0123456789abcdef-0002", result=2, values=values)).status_code == 429
+    assert client.post("/api/rate", json=rating(result=2, values=values)).status_code == 204          # its series is there already
+    assert store.summary()["ratings"] == 2 and store.summary()["with_series"] == 1
+
+    # a store that cannot be reached is said so, and the rest of the page goes on
+    monkeypatch.setattr(demo, "RATINGS", demo.ratings.Store(path=str(tmp_path / "no" / "such" / "folder" / "ratings.db")))
+    assert client.post("/api/rate", json=rating()).status_code == 503 and client.get("/healthz").status_code == 200
+
+    # ratings count as requests of the page
+    monkeypatch.setattr(demo, "RATINGS", store)
+    monkeypatch.setenv("TSDETECT_DEMO_RATE", "2")
+    demo.LIMITER.seen.clear()
+    assert [client.post("/api/rate", json=rating()).status_code for _ in range(3)] == [204, 204, 429]
+
+
+def test_ratings_are_read_with_the_key(client, monkeypatch, tmp_path):
+    store, key = demo.ratings.Store(path=str(tmp_path / "ratings.db")), "k" * 40
+    monkeypatch.setattr(demo, "RATINGS", store)
+    values = [float(v) for v in DATA["series_1"][:120]]
+    assert client.post("/api/rate", json=rating(values=values)).status_code == 204
+    # without a key on the page, and with a wrong or a short one, the address does not exist
+    assert client.get("/api/ratings", headers={"Authorization": "Bearer " + key}).status_code == 404
+    monkeypatch.setenv("TSDETECT_DEMO_RATINGS_KEY", "short")
+    assert client.get("/api/ratings", headers={"Authorization": "Bearer short"}).status_code == 404
+    monkeypatch.setenv("TSDETECT_DEMO_RATINGS_KEY", key)
+    for wrong in ({}, {"Authorization": key}, {"Authorization": "Bearer " + key[:-1]}, {"Authorization": "Bearer " + key + "k"}, {"Authorization": "bearer " + key}):
+        assert client.get("/api/ratings?rows=5&series=true", headers=wrong).status_code == 404, wrong
+    assert client.get(f"/api/ratings?key={key}").status_code == 404                     # the key is never taken from the address
+    answer = client.get("/api/ratings", headers={"Authorization": "Bearer " + key})
+    assert answer.status_code == 200 and answer.headers["cache-control"] == "no-store"
+    assert answer.json()["summary"]["ratings"] == 1 and answer.json()["rows"] == []
+    (row,) = client.get("/api/ratings?rows=5", headers={"Authorization": "Bearer " + key}).json()["rows"]
+    assert row["result_stars"] == 2 and row["with_series"] is True and "series" not in row
+    (row,) = client.get("/api/ratings?rows=5&series=true", headers={"Authorization": "Bearer " + key}).json()["rows"]
+    assert row["series"] == values
+    monkeypatch.setattr(demo, "RATINGS", None)
+    assert client.get("/api/ratings", headers={"Authorization": "Bearer " + key}).status_code == 404
+
+
+def test_ratings_come_from_the_settings(monkeypatch, tmp_path):
+    assert demo.ratings.Store.from_environment() is None
+    monkeypatch.setenv("TSDETECT_DEMO_RATINGS", str(tmp_path / "r.db"))
+    assert demo.ratings.Store.from_environment().path == str(tmp_path / "r.db")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://someone:secret@db.example.org:5432/ratings")
+    assert demo.ratings.Store.from_environment().address.startswith("postgresql://") and demo.ratings.Store.from_environment().path is None
+    monkeypatch.setenv("DATABASE_URL", "mysql://elsewhere")
+    assert demo.ratings.Store.from_environment().address is None
 
 
 def test_examples_are_kept(client):
