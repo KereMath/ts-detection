@@ -299,7 +299,7 @@ pip install -e ".[test]" && pytest
 
 ## Credits
 
-This repository accompanies the M.S. thesis *Classification of Time Series Data Based on Statistical Properties Using Machine Learning Models* by Kerem Recep Gür (Middle East Technical University, Department of Computer Engineering).
+ts-detection was developed in M.S. thesis research at the Department of Computer Engineering, Middle East Technical University.
 
 The seasonality extraction is by Pınar Cemre Yazıcı and is part of the BeTiSe project; its license is in `third_party/betise/LICENSE`. The CNN–BiLSTM event models in `tsdetect/betise_event_models/` are also hers and are distributed here unchanged, with her README. The training data comes from the BeTiSe generator:
 

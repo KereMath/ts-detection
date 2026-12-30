@@ -1,4 +1,4 @@
-"""The released weights and code against reference outputs of the code that produced the results of the thesis.
+"""The released weights and code against reference outputs of the code that produced the reported results.
 
 The reference values were computed on a GPU; the tolerance covers the difference between devices.
 """

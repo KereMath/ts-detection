@@ -147,6 +147,4 @@ Seasonal series (not seen in training), exact match without → with the seasona
 
 ## Reference
 
-M.S. thesis *Classification of Time Series Data Based on Statistical Properties Using Machine Learning Models*, Kerem Recep Gür, Middle East Technical University, Department of Computer Engineering.
-
 Gür, K., Yazıcı, P., Erkaya, P., Türkmen, Y., Baytak, B., Güzel, İ., Karagöz, P., Yozgatlıgil, C. (2026). BeTiSe: A Comprehensive Benchmark Dataset for Univariate Time Series Stationarity and Structural Analysis. *Computer Sciences & Mathematics Forum*, 16(1), 24. https://doi.org/10.3390/cmsf2026016024
