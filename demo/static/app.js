@@ -1374,7 +1374,10 @@ function rated(kind, value) {
   marks[kind].value = value;
   light(kind);
   marks[kind].box.children[value - 1].focus({ preventScroll: true });
-  if (kind === "result") $("rate-more").hidden = value > 3;
+  if (kind === "result") {          // a note and the series can go with any mark; what was wrong is asked at three stars or fewer
+    $("rate-more").hidden = false;
+    $("rate-parts").hidden = value > 3;
+  }
   if (kind === "site") sendRating(false, true); else sendRating(false);
 }
 
@@ -1419,13 +1422,13 @@ async function sendRating(all, ofPage) {
   const body = {
     id: ofPage ? pageRating() : rating.id, result, site, lang: TR ? "tr" : "en",
     wrong: low ? [...document.querySelectorAll('input[name="wrong"]:checked')].map((input) => input.value) : [],
-    note: low ? $("rate-note").value.slice(0, 500) : "",
+    note: result !== null ? $("rate-note").value.slice(0, 500) : "",
     answer: {
       length: r.length, example: was.example ? was.example.id : null, deseasonalize: was.deseasonalize, gate: was.gate, events: was.events,
       contextual: was.contextual, base: r.base, stationary: r.stationary, found, seasonal_periods: r.seasonal_periods,
       gate_fired: r.gate_fired, gate_score: r.gate_score, seconds: r.seconds,
     },
-    values: low && $("rate-series").checked ? state.values : null,
+    values: result !== null && $("rate-series").checked ? state.values : null,
   };
   status.classList.remove("error");
   status.textContent = t("rate.saving", "Saving…");

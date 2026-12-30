@@ -171,6 +171,7 @@ def test_ratings(client, monkeypatch, tmp_path):
     page = client.get("/").text
     assert client.get("/api/info").json()["ratings"] is False and demo.RATINGS_NOTE not in page and "<!--ratings-note-->" not in page
     assert 'id="rate" hidden' in page and page.count('name="wrong"') == 6 and 'id="rate-series">' in page          # the box of the series starts empty
+    assert 'id="rate-parts"' in page and 'id="rate-parts"' in client.get("/tr").text
     assert client.post("/api/rate", json=rating()).status_code == 503
 
     store = demo.ratings.Store(path=str(tmp_path / "ratings.db"))
@@ -192,6 +193,11 @@ def test_ratings(client, monkeypatch, tmp_path):
     assert (row["result_stars"], row["site_stars"], row["wrong"], row["note"]) == (3, None, None, None) and row["series"] == values and row["created"] <= row["updated"]
     assert client.post("/api/rate", json=rating(id="0123456789abcdef-0002", result=None, site=4, answer=None)).status_code == 204
     assert store.summary()["ratings"] == 2 and store.summary()["mean_of_the_page"] == 4.0 and store.summary()["with_series"] == 1
+    # a series can come with any mark, also with a result that was right
+    assert client.post("/api/rate", json=rating(id="0123456789abcdef-0005", result=5, site=None, wrong=[], note="all of it is right", values=values)).status_code == 204
+    right = [item for item in store.rows(series=True) if item["id"].endswith("5")][0]
+    assert (right["result_stars"], right["wrong"], right["note"], right["series"]) == (5, None, "all of it is right", values)
+    store.remove("0123456789abcdef-0005")
     assert [item["id"][-1] for item in store.rows()] == ["2", "1"] and "series" not in store.rows()[0]
 
     # what is not a rating is refused, and nothing of it is written
