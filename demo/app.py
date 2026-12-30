@@ -72,13 +72,18 @@ HEADERS = {
 # names of the domain are not included: they can belong to other servers, such as the one for mail.
 HTTPS_ONLY = "max-age=31536000"
 # What a link to the page shows where it is shared. These tags need the full address of the page, so they are written here.
-PREVIEW = """<link rel="canonical" href="{address}/">
-<meta property="og:url" content="{address}/">
+PREVIEW = """<link rel="canonical" href="{address}{path}">
+<link rel="alternate" hreflang="en" href="{address}/">
+<link rel="alternate" hreflang="tr" href="{address}/tr">
+<link rel="alternate" hreflang="x-default" href="{address}/">
+<meta property="og:url" content="{address}{path}">
+<meta property="og:locale" content="{locale}">
+<meta property="og:locale:alternate" content="{other}">
 <meta property="og:image" content="{address}/static/og.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A time series with a mean shift marked on it, under the line: What is in this time series?">
+<meta property="og:image:alt" content="{picture}">
 <meta name="twitter:image" content="{address}/static/og.png">"""
 # The page can count its visits with Cloudflare Web Analytics, which sets no cookies: TSDETECT_DEMO_ANALYTICS holds the token of
 # the site there. Without it nothing comes from another site. With it, the script and the address it reports to are let in, for
@@ -89,6 +94,22 @@ VISITS = ("""<script type="module" src="https://static.cloudflareinsights.com/be
 VISITS_POLICY = "; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com"
 VISITS_NOTE = " Visits are counted with Cloudflare Web Analytics, which sets no cookies."
 RATINGS_NOTE = " The one exception is a series that you choose to send with a rating; ratings are stored without your address."
+# The page in two languages: the file, the address, and what the server writes into the page itself. Everything else that
+# differs is in the two files and in static/tr.js.
+PAGES = {
+    "en": {"file": "index.html", "path": "/", "locale": "en_US", "other": "tr_TR", "visits": VISITS_NOTE, "ratings": RATINGS_NOTE,
+           "picture": "A time series with a mean shift marked on it, under the line: What is in this time series?"},
+    "tr": {"file": "index.tr.html", "path": "/tr", "locale": "tr_TR", "other": "en_US",
+           "visits": " Ziyaretler, çerez kullanmayan Cloudflare Web Analytics ile sayılır.",
+           "ratings": " Tek istisna, bir puanla birlikte göndermeyi seçtiğiniz seridir; puanlar adresiniz olmadan saklanır.",
+           "picture": "Üzerinde ortalama kayması işaretli bir zaman serisi; altında İngilizce başlık: What is in this time series?",
+           "description": "Zaman serilerinde anomalileri, değişim noktalarını ve durağanlığı bulan çevrimiçi bir dedektör: serinin taban tipini "
+                          "söyler, nokta ve kolektif anomalileri, ortalama, varyans ve trend kaymalarını yerleriyle bulur, mevsimsel dönemi "
+                          "bulur ve serinin durağan olup olmadığını söyler.",
+           "featureList": ["Nokta ve kolektif anomali tespiti", "Değişim noktası tespiti: ortalama, varyans ve trend kaymaları",
+                           "Mevsimsel dönem tespiti", "Durağanlık kararı", "Taban tipi: durağan, deterministik trend, stokastik trend, volatilite",
+                           "CSV, TXT, Excel, Parquet ve NumPy dosyaları"]},
+}
 # What the page is, said to search engines as structured data (schema.org). It is a block of data, not a script that runs.
 ABOUT = {
     "@context": "https://schema.org", "@type": "WebApplication", "name": "ts-detection",
@@ -540,10 +561,11 @@ def visits_token():
     return token if re.fullmatch(r"[0-9a-f]{32}", token) else ""
 
 
-def about(address):
+def about(address, language="en"):
     """The structured data of the page at this address, as the tag that goes into its head."""
-    data = {**ABOUT, "url": address + "/", "image": address + "/static/og.png", "softwareVersion": tsdetect.__version__,
-            "inLanguage": "en"}
+    own = PAGES[language]
+    data = {**ABOUT, "url": address + own["path"], "image": address + "/static/og.png", "softwareVersion": tsdetect.__version__,
+            "inLanguage": language, **{name: own[name] for name in ("description", "featureList") if name in own}}
     return '<script type="application/ld+json">' + json.dumps(data, ensure_ascii=False).replace("<", "\\u003c") + "</script>"
 
 
@@ -597,21 +619,40 @@ async def problem(request, error):
     return JSONResponse({"detail": error.detail}, status_code=error.status_code, headers=getattr(error, "headers", None))
 
 
-@app.api_route("/", methods=["GET", "HEAD"])
-def page(request: Request):
-    address = public_address(request)
-    tags = PREVIEW.format(address=html.escape(address, quote=True)) + "\n" + about(address) if address else ""
+def written(request, language):
+    """The page in one language, with what the server knows written into it."""
+    own, address = PAGES[language], public_address(request)
+    tags = ""
+    if address:
+        tags = PREVIEW.format(address=html.escape(address, quote=True), path=own["path"], locale=own["locale"], other=own["other"],
+                              picture=html.escape(own["picture"], quote=True)) + "\n" + about(address, language)
     token = visits_token()
-    text = (HERE / "static" / "index.html").read_text(encoding="utf-8").replace("<!--preview-->", tags)
+    text = (HERE / "static" / own["file"]).read_text(encoding="utf-8").replace("<!--preview-->", tags)
     text = text.replace("<!--visits-->", VISITS.format(token=token) if token else "")
-    text = text.replace("<!--ratings-note-->", RATINGS_NOTE if RATINGS is not None else "")
-    body = text.replace("<!--visits-note-->", VISITS_NOTE if token else "").encode("utf-8")
+    text = text.replace("<!--ratings-note-->", own["ratings"] if RATINGS is not None else "")
+    body = text.replace("<!--visits-note-->", own["visits"] if token else "").encode("utf-8")
     headers = {"Cache-Control": "no-cache", "ETag": '"' + hashlib.sha256(body).hexdigest()[:32] + '"'}
     if token:
         headers["Content-Security-Policy"] = HEADERS["Content-Security-Policy"] + VISITS_POLICY
     if request.headers.get("if-none-match") == headers["ETag"]:
         return Response(status_code=304, headers=headers)
     return Response(body, media_type="text/html; charset=utf-8", headers=headers)
+
+
+@app.api_route("/", methods=["GET", "HEAD"])
+def page(request: Request):
+    return written(request, "en")
+
+
+@app.api_route("/tr", methods=["GET", "HEAD"])
+def page_in_turkish(request: Request):
+    return written(request, "tr")
+
+
+@app.api_route("/tr/", methods=["GET", "HEAD"])
+def page_in_turkish_with_a_slash(request: Request):
+    """The Turkish page has one address: the files it loads are named from there."""
+    return RedirectResponse("/tr" + ("?" + request.url.query if request.url.query else ""), status_code=301)
 
 
 @app.get("/robots.txt")
@@ -626,9 +667,12 @@ def sitemap(request: Request):
     address = public_address(request)
     if not address:
         raise HTTPException(404, "Not Found")
-    pages = "".join(f"<url><loc>{html.escape(address + path)}</loc></url>" for path in ("/",))
-    return Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-                    + pages + "</urlset>\n", media_type="application/xml")
+    root = html.escape(address)
+    same = "".join(f'<xhtml:link rel="alternate" hreflang="{language}" href="{root}{path}"/>'
+                   for language, path in (("en", "/"), ("tr", "/tr"), ("x-default", "/")))
+    pages = "".join(f"<url><loc>{root}{own['path']}</loc>{same}</url>" for own in PAGES.values())
+    return Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
+                    'xmlns:xhtml="http://www.w3.org/1999/xhtml">' + pages + "</urlset>\n", media_type="application/xml")
 
 
 @app.get("/{name}.txt")
@@ -738,6 +782,20 @@ def read_ratings(request: Request, rows: int = 0, series: bool = False):
     except Exception:
         raise HTTPException(503, "The ratings could not be read.") from None
     return JSONResponse(body, headers={"Cache-Control": "no-store"})
+
+
+@app.delete("/api/ratings/{name}")
+def remove_rating(name: str, request: Request):
+    """Takes one rating out of the store, for who holds the key: a rating that was a test, or that is not one at all."""
+    LIMITER.check(client_of(request))
+    key, given = ratings_key(), request.headers.get("authorization", "")
+    if RATINGS is None or not key or not hmac.compare_digest(given.encode("utf-8"), ("Bearer " + key).encode("utf-8")):
+        raise HTTPException(404, "Not Found")
+    try:
+        RATINGS.remove(name)
+    except Exception:
+        raise HTTPException(503, "The rating could not be removed.") from None
+    return Response(status_code=204)
 
 
 @app.get("/api/progress/{ticket}")

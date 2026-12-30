@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zaman serisi anomali ve değişim noktası tespiti | ts-detection</title>
+<meta name="description" content="CSV yükleyin ya da zaman serisi yapıştırın: anomalileri, ortalama, varyans ve trend kaymalarını, mevsimselliği bulun; durağanlığı sınayın. Ücretsiz, üyeliksiz.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f9f9f9">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0b">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ts-detection">
+<meta property="og:title" content="Bu zaman serisinde ne var?">
+<meta property="og:description" content="CSV yükleyin ya da zaman serisi yapıştırın: anomalileri, ortalama, varyans ve trend kaymalarını, mevsimselliği bulun; durağanlığı sınayın. Ücretsiz, üyeliksiz.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Bu zaman serisinde ne var?">
+<meta name="twitter:description" content="CSV yükleyin ya da zaman serisi yapıştırın: anomalileri, ortalama, varyans ve trend kaymalarını, mevsimselliği bulun; durağanlığı sınayın. Ücretsiz, üyeliksiz.">
+<!--preview-->
+<link rel="icon" href="static/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="static/icon-180.png">
+<link rel="stylesheet" href="static/style.css">
+<!--visits-->
+</head>
+<body>
+<div class="page viz-root">
+
+  <header class="top"><div class="bar">
+    <a class="brand" href="./">
+      <svg class="mark" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7"/><path d="M5 17.5l4-1.5 3 1 3.2-9 3.3 11 3-3.5 2.5 1"/></svg>
+      <span>ts-detection</span>
+      <span class="chip" id="version" hidden></span>
+    </a>
+    <a class="lang" id="lang" href="./" hreflang="en" lang="en"><span class="lang-name">English</span><span class="lang-code" aria-hidden="true">EN</span></a>
+    <details class="menu" id="menu" open>
+      <summary>Bağlantılar</summary>
+      <nav class="links" aria-label="Proje">
+        <a href="https://github.com/KereMath/ts-detection">GitHub</a>
+        <a href="https://pypi.org/project/tsdetect/">PyPI</a>
+        <a href="https://huggingface.co/keremath/ts-detection">Hugging Face</a>
+        <a href="https://doi.org/10.5281/zenodo.25627752">Veri</a>
+      </nav>
+    </details>
+  </div></header>
+
+  <main>
+    <section class="hero">
+      <div>
+        <h1>Bu zaman serisinde ne var?</h1>
+        <p class="lead">Zaman serilerinde anomalileri, değişim noktalarını ve durağanlığı bulan çevrimiçi bir dedektör. Bir seri verin: taban tipini söyler, serideki olayları (nokta ve kolektif anomaliler; ortalama, varyans ve trend kaymaları) ve her birinin yerini bulur, bunlardan da serinin durağan olup olmadığını söyler.</p>
+      </div>
+      <figure class="hero-art" aria-hidden="true">
+        <svg viewBox="0 0 440 190">
+          <g class="c-mean_shift">
+            <rect class="band" x="334.5" y="34" width="16.2" height="140"/>
+            <rect class="pill" x="334.5" y="32" width="16.2" height="4" rx="2"/>
+          </g>
+          <text class="art-label" x="342.7" y="24" text-anchor="middle">ortalama kayması</text>
+          <path class="series" d="M14.0,114.2L15.7,111.2L17.4,110.6L18.3,107.8L20.8,112.7L23.4,106.3L26.0,107.1L26.8,105.8L27.7,109.5L30.2,113.9L31.1,118.4L33.7,122.5L36.2,120.7L37.1,124.2L37.9,128.1L39.6,122.4L41.4,126.0L43.1,131.5L44.8,134.2L46.5,132.4L49.0,132.8L50.8,127.0L52.5,129.7L54.2,134.1L55.0,137.3L57.6,145.4L58.4,140.7L59.3,137.6L62.7,147.4L63.6,143.0L65.3,146.6L67.9,150.5L68.7,149.4L70.4,147.5L72.1,147.9L74.7,138.6L75.5,136.2L78.1,142.5L79.0,141.9L79.8,144.0L83.2,143.3L84.9,140.9L86.7,145.1L88.4,140.6L89.2,139.3L91.8,144.4L92.6,143.8L94.3,138.6L96.1,139.8L97.8,137.2L99.5,137.3L102.0,132.4L102.9,134.7L104.6,131.1L106.3,137.3L108.9,144.6L109.7,142.1L112.3,139.7L113.2,136.5L114.0,140.4L116.6,138.2L119.1,141.6L120.0,146.7L122.6,142.6L123.4,142.1L126.0,134.9L127.7,139.0L128.5,137.3L129.4,137.1L131.1,141.5L132.0,138.4L132.8,135.8L134.5,133.3L136.2,134.1L137.1,130.5L138.8,125.8L139.7,125.5L141.4,131.3L142.2,126.8L143.9,131.9L144.8,131.5L146.5,127.3L147.3,125.2L149.1,129.5L149.9,128.5L151.6,121.8L152.5,125.8L154.2,118.3L155.0,114.9L155.9,109.1L157.6,109.5L158.5,113.0L160.2,109.7L161.9,106.4L162.7,102.4L164.4,100.2L165.3,98.6L167.0,95.8L167.9,94.8L168.7,92.0L170.4,95.2L171.3,89.8L173.8,96.3L174.7,90.4L175.6,91.4L177.3,90.8L178.1,87.5L179.0,85.2L180.7,84.4L182.4,78.4L184.1,77.4L185.0,71.4L186.7,64.8L187.5,68.0L188.4,69.4L190.1,64.4L190.9,66.0L191.8,69.9L193.5,67.9L195.2,60.5L196.1,64.8L197.8,70.5L198.6,70.6L200.3,63.2L201.2,66.9L202.0,69.6L203.8,71.6L205.5,74.1L206.3,73.2L207.2,69.3L208.9,68.9L210.6,64.8L212.3,68.0L213.2,63.3L214.0,64.8L215.7,60.8L217.4,63.9L218.3,57.8L219.1,59.0L220.9,61.7L221.7,58.2L223.4,54.5L225.1,50.6L226.0,52.1L227.7,49.5L228.5,51.8L229.4,47.2L231.1,48.4L232.8,48.4L233.7,41.5L234.5,44.0L236.2,49.2L238.0,50.3L238.8,54.5L239.7,49.5L241.4,56.9L242.2,57.2L243.1,62.3L244.8,63.1L246.5,67.9L248.2,66.9L249.1,72.6L249.9,71.9L251.6,68.6L253.3,67.8L254.2,70.0L255.0,71.2L256.8,72.4L258.5,72.2L259.3,74.7L260.2,68.9L261.9,64.3L262.7,60.5L263.6,63.3L265.3,59.8L267.0,57.9L267.9,55.8L269.6,61.0L270.4,62.7L271.3,57.6L273.0,59.9L274.7,63.2L275.6,59.2L277.3,62.9L278.1,58.3L279.8,54.5L281.5,58.1L282.4,61.4L284.1,64.1L285.0,62.9L285.8,63.6L286.7,65.8L288.4,64.4L290.1,59.3L291.8,58.8L292.7,61.1L294.4,53.7L295.2,56.3L296.9,57.7L297.8,61.0L298.6,62.7L299.5,70.8L301.2,69.6L302.1,67.2L304.6,66.4L305.5,65.0L307.2,71.0L308.0,69.5L308.9,71.7L310.6,74.2L311.5,77.3L313.2,82.1L314.0,86.0L315.7,86.6L316.6,80.2L318.3,81.3L319.2,78.9L320.9,75.7L321.7,78.1L323.4,74.9L324.3,73.4L326.0,76.6L327.7,78.2L328.6,75.0L329.4,74.4L331.1,77.1L332.0,74.8L333.7,78.6L334.5,77.3L335.4,72.9L337.1,69.8L338.0,74.1L340.5,67.5L341.4,68.7L342.2,68.5L343.9,151.7L344.8,154.0L345.7,148.9L347.4,150.8L348.2,156.4L349.9,157.5L350.8,158.7L352.5,152.3L354.2,155.5L355.1,156.1L356.8,159.7L357.6,159.7L359.3,158.9L360.2,160.1L361.0,157.9L362.7,158.9L364.5,166.5L365.3,162.9L367.0,157.7L367.9,147.8L369.6,152.3L370.4,154.6L372.1,157.5L373.0,160.2L373.9,163.4L375.6,160.8L376.4,159.9L378.1,156.6L379.0,153.5L381.6,152.9L382.4,149.9L383.3,144.7L385.0,148.5L385.8,148.3L386.7,146.0L388.4,146.2L389.2,145.4L391.0,143.2L392.7,147.5L393.5,147.1L395.2,152.5L396.1,151.8L396.9,156.8L399.5,153.1L400.4,156.0L401.2,152.9L402.1,158.6L404.6,156.0L405.5,156.8L406.3,156.8L407.2,155.3L408.9,156.4L410.6,152.9L411.5,148.2L413.2,146.0L414.9,147.5L415.7,145.4L416.6,150.2L417.5,151.7L420.0,151.9L420.9,150.2L422.6,148.3L423.4,145.6L424.3,147.0L425.1,150.5"/>
+        </svg>
+        <figcaption>Aşağıdaki örneklerden biri: 375. adımda ortalama kayması olan bir stokastik trend.</figcaption>
+      </figure>
+    </section>
+
+    <section class="card" aria-labelledby="series-title">
+      <header class="card-head">
+        <h2 id="series-title">Seri</h2>
+        <p class="sub"><span id="limits">50 ile 10.000 arası</span> değer, ölçek fark etmez.</p>
+      </header>
+
+      <div id="examples-block">
+        <p class="eyebrow">Bir örnek deneyin</p>
+        <div class="examples" id="examples"></div>
+        <p class="hint examples-note">Her kart, serisinin nasıl üretildiğini söyler. Dedektör bu etiketi görmez; sonuç, cevabının etiketle uyuşup uyuşmadığını gösterir.</p>
+      </div>
+
+      <div class="sources">
+        <div class="source">
+          <p class="eyebrow">Dosya yükleyin</p>
+          <input type="file" id="file" class="sr" accept=".csv,.txt,.tsv,.xlsx,.xls,.parquet,.npz,.npy">
+          <label class="drop" id="drop" for="file">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5M4 15.5v2.5a2 2 0 002 2h12a2 2 0 002-2v-2.5"/></svg>
+            <span class="drop-main"><strong>Dosyayı buraya bırakın</strong> ya da seçin</span>
+            <span class="drop-sub">CSV, TXT, XLSX, XLS, Parquet ya da NPZ, en çok 5 MB</span>
+            <span class="drop-file" id="file-name" hidden></span>
+          </label>
+          <label class="field" id="column-field" hidden>Sütun
+            <select id="column"></select>
+          </label>
+        </div>
+        <div class="source">
+          <label class="eyebrow" for="values">Ya da değerleri yapıştırın</label>
+          <textarea id="values" rows="6" spellcheck="false" autocomplete="off"
+                    placeholder="Her satırda bir değer; ya da virgülle, boşlukla ayrılmış"></textarea>
+        </div>
+      </div>
+
+      <div class="loaded">
+        <svg class="spark" id="preview" viewBox="0 0 240 40" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <p class="hint" id="count">Henüz değer yok.</p>
+      </div>
+      <div class="notice" id="notice" role="status" hidden>
+        <p id="notice-text"></p>
+        <div class="notice-actions" id="notice-actions"></div>
+      </div>
+
+      <div class="actions">
+        <button type="button" id="run" class="primary">Analiz et</button>
+        <button type="button" id="stop" class="quiet" hidden>Durdur</button>
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="settings-title">
+      <header class="card-head">
+        <h2 id="settings-title">Seçenekler</h2>
+        <p class="sub">Oldukları hâliyle, yayımlanan sistemin ayarlarıdır.</p>
+        <button type="button" class="link-button push" id="explain" aria-expanded="false" aria-controls="options">Bunlar ne yapar</button>
+      </header>
+
+      <div class="options brief" id="options">
+        <fieldset class="option">
+          <legend>Olayların kaynağı</legend>
+          <div class="segmented">
+            <label><input type="radio" name="events" value="unet" checked><span>U-Net bölütleme ağı (varsayılan)</span></label>
+            <label><input type="radio" name="events" value="cnn_bilstm"><span>CNN–BiLSTM modelleri</span></label>
+          </div>
+          <p class="hint short">Beş olay tipini hangi ağların aradığı.</p>
+          <p class="hint full">Beş olay tipini arayan ağlar. Mevsimsellik adımı, durağanlık kapısı ve taban tipi ikisinde de aynıdır. CNN–BiLSTM modelleri seriyi verildiği gibi, mevsimsellik adımından önce okur.</p>
+        </fieldset>
+
+        <fieldset class="option">
+          <legend>Durağanlık kapısı</legend>
+          <div class="segmented">
+            <label><input type="radio" name="gate" value="default" checked><span>Varsayılan <small>0,95</small></span></label>
+            <label><input type="radio" name="gate" value="balanced"><span>Dengeli <small>0,48</small></span></label>
+            <label><input type="radio" name="gate" value="off"><span>Kapalı</span></label>
+          </div>
+          <p class="hint short">“Durağan, olay yok” cevabını tek başına verebilen bir sınıflandırıcı; sayı onun eşiğidir.</p>
+          <p class="hint full">Tek bir soruyu puanlayan ayrı bir sınıflandırıcı: seri durağan ve olaysız mı? Skor eşikte ya da üstündeyse cevap, olayları hangi ağ ararsa arasın, “durağan, olay yok” olur. Varsayılan genel kullanım içindir; Dengeli, yalnız durağanlık cevabı önemliyken uygundur.</p>
+        </fieldset>
+
+        <div class="option">
+          <label class="switch"><input type="checkbox" id="deseasonalize" checked><span class="track" aria-hidden="true"></span><span>Mevsimsellik adımı</span></label>
+          <p class="hint short">Ağlar seriyi okumadan önce tekrarlayan dönemi seriden çıkarır. Beklemenin çoğu bu adımdır.</p>
+          <p class="hint full">Ağlar seriyi okumadan önce tekrarlayan bir dönemi (7, 12, 24 ya da 52 adım uzunluğunda) seriden çıkarır; böylece düzenli bir dalga olay sanılmaz. Dönemi olan seri durağan değil diye bildirilir. Kapalıyken ağlar seriyi olduğu gibi okur. Uzun bir seride beklemenin çoğu bu adımdır: baktığı her dönem uzunluğu için bir model uydurur.</p>
+        </div>
+
+        <div class="option">
+          <label class="switch"><input type="checkbox" id="contextual"><span class="track" aria-hidden="true"></span><span>Bağlamsal anomaliler</span></label>
+          <p class="hint short">Altıncı bir olay tipi; bir CNN–BiLSTM modeli bulur.</p>
+          <p class="hint full">Bir CNN–BiLSTM modelinin bulduğu altıncı bir olay tipi ekler: yalnız bağlamı içinde olağandışı olan değerler, örneğin dönem içindeki yerine göre. Kapı bunları kaldırmaz.</p>
+        </div>
+      </div>
+
+      <div class="again" id="again" hidden>
+        <p>Aşağıdaki sonuç başka seçeneklerle üretildi.</p>
+        <button type="button" id="run-again" class="quiet">Yeniden analiz et</button>
+      </div>
+    </section>
+
+    <section class="card verdict" id="verdict" hidden aria-label="Karar">
+      <div class="verdict-main">
+        <p class="eyebrow">Sonuç</p>
+        <p class="verdict-text" id="decision"></p>
+        <p class="verdict-note"><span class="badge" id="decision-badge" hidden>Durağan değil</span><span id="decision-note"></span></p>
+        <dl class="facts">
+          <div><dt>Mevsimsellik</dt><dd id="cycle"></dd></div>
+          <div><dt>Olaylar</dt><dd class="found" id="found"></dd></div>
+          <div id="label-row" hidden><dt>Örneğin etiketi</dt><dd id="label"></dd></div>
+        </dl>
+      </div>
+      <div class="verdict-side">
+        <p class="eyebrow">Taban tipi</p>
+        <p class="base-name" id="base"></p>
+        <div class="bars" id="base-bars"></div>
+        <p class="hint" id="base-note"></p>
+      </div>
+    </section>
+
+    <section aria-labelledby="steps-title">
+      <h2 id="steps-title" class="block-title">Cevaba nasıl varılıyor</h2>
+      <ol class="steps">
+        <li class="step" id="step-season">
+          <span class="step-no" aria-hidden="true">1</span>
+          <p class="step-name">Mevsimsellik adımı</p>
+          <p class="step-what">Tekrarlayan bir dönem arar ve onu seriden çıkarır.</p>
+          <p class="step-out" hidden></p>
+        </li>
+        <li class="step" id="step-gate">
+          <span class="step-no" aria-hidden="true">2</span>
+          <p class="step-name">Durağanlık kapısı</p>
+          <p class="step-what">Tek bir soru sorar: seri durağan ve olaysız mı? Öyleyse cevap burada verilir.</p>
+          <p class="step-out" hidden></p>
+        </li>
+        <li class="step" id="step-base">
+          <span class="step-no" aria-hidden="true">3</span>
+          <p class="step-name">Taban tipi</p>
+          <p class="step-what">Durağan, deterministik trend, stokastik trend ya da volatilite; U-Net'ler söyler.</p>
+          <p class="step-out" hidden></p>
+        </li>
+        <li class="step" id="step-events">
+          <span class="step-no" aria-hidden="true">4</span>
+          <p class="step-name">Olaylar</p>
+          <p class="step-what">Her olayın nerede başlayıp bittiği; U-Net'ler ya da CNN–BiLSTM modelleri söyler.</p>
+          <p class="step-out" hidden></p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="result" hidden aria-label="Sonuç">
+      <section class="card" id="chart-card" aria-labelledby="chart-title">
+        <div class="card-head spread">
+          <div class="chart-name">
+            <h2 id="chart-title">Seri ve bulunan olaylar</h2>
+            <p class="sub" id="chart-sub"></p>
+          </div>
+          <div class="tools">
+            <label class="switch small" id="adjusted-field" hidden><input type="checkbox" id="adjusted"><span class="track" aria-hidden="true"></span><span>Seriyi mevsimsellik adımından sonraki hâliyle göster</span></label>
+          </div>
+        </div>
+        <div class="panels" id="panels" hidden>
+          <span class="tools-label" id="panels-label">Skor panelleri</span>
+          <div class="panel-chips" id="panel-chips" role="group" aria-labelledby="panels-label"></div>
+          <button type="button" class="link-button" id="panels-all" hidden></button>
+        </div>
+        <div class="view" id="view">
+          <div class="zoom" role="group" aria-label="Yakınlaştırma">
+            <button type="button" class="quiet icon" id="zoom-out" aria-label="Uzaklaştır" title="Uzaklaştır"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+            <button type="button" class="quiet icon" id="zoom-in" aria-label="Yakınlaştır" title="Yakınlaştır"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
+            <button type="button" class="quiet" id="zoom-reset">Bütün seri</button>
+          </div>
+          <p class="hint view-range" id="zoom-range" role="status"></p>
+          <button type="button" class="quiet with-icon" id="expand">
+            <svg class="when-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+            <svg class="when-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            <span id="expand-text">Tam ekran</span>
+          </button>
+          <div class="overview" id="overview" aria-hidden="true"></div>
+        </div>
+        <div class="turn" id="turn" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="3" width="9" height="18" rx="2"/><path d="M11 17.6h2"/></svg>
+          <p>Daha geniş bir grafik için telefonu çevirin.</p>
+          <button type="button" class="quiet icon" id="turn-hide" aria-label="Bu ipucunu gizle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+        <div id="chart" class="chart" tabindex="0" role="img"></div>
+        <div class="chart-foot">
+          <button type="button" id="copy-link" class="quiet" hidden>Bağlantıyı kopyala</button>
+          <button type="button" id="save-chart" class="quiet">Grafiği indir (PNG)</button>
+        </div>
+        <p class="hint" id="chart-note"></p>
+      </section>
+
+      <section class="card" aria-labelledby="table-title">
+        <div class="card-head spread">
+          <h2 id="table-title">Olaylar</h2>
+          <div class="tools" role="group" aria-labelledby="save-label">
+            <span class="tools-label" id="save-label">İndir</span>
+            <button type="button" id="save-events" class="quiet">Olaylar (CSV)</button>
+            <button type="button" id="save-scores" class="quiet">Skorlar (CSV)</button>
+            <button type="button" id="download" class="quiet">Sonuç (JSON)</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="events-table">
+            <thead><tr><th scope="col">Tip</th><th scope="col" class="num">Başlangıç</th><th scope="col" class="num">Bitiş</th><th scope="col" class="num">Konum</th><th scope="col" class="num">Skor</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="hint" id="table-note"></p>
+      </section>
+
+      <section class="card rate" id="rate" hidden aria-labelledby="rate-title">
+        <header class="card-head">
+          <h2 id="rate-title">Puanınız</h2>
+          <p class="sub">İsteğe bağlı. Adresiniz olmadan saklanır; dedektörün nerede yanıldığını gösterir.</p>
+        </header>
+        <div class="rate-row" id="rate-result-row">
+          <p class="rate-q" id="rate-result-q">Bu sonuç doğru mu?</p>
+          <div class="stars" id="rate-result" role="radiogroup" aria-labelledby="rate-result-q"></div>
+          <span class="stars-word" id="rate-result-word" aria-hidden="true"></span>
+        </div>
+        <div class="rate-more" id="rate-more" hidden>
+          <fieldset class="rate-parts">
+            <legend>Ne yanlıştı? <span>İsteğe bağlı.</span></legend>
+            <label><input type="checkbox" name="wrong" value="base"><span>Taban tipi</span></label>
+            <label><input type="checkbox" name="wrong" value="extra_event"><span>Olmayan bir olay</span></label>
+            <label><input type="checkbox" name="wrong" value="missed_event"><span>Kaçırılan bir olay</span></label>
+            <label><input type="checkbox" name="wrong" value="place"><span>Bir olayın yeri</span></label>
+            <label><input type="checkbox" name="wrong" value="stationarity"><span>Durağanlık cevabı</span></label>
+            <label><input type="checkbox" name="wrong" value="cycle"><span>Mevsimsel dönem</span></label>
+          </fieldset>
+          <label class="rate-note" for="rate-note">İsterseniz bir not</label>
+          <textarea id="rate-note" rows="2" maxlength="500" autocomplete="off"></textarea>
+          <label class="rate-consent"><input type="checkbox" id="rate-series"><span>Serimi bu puanla birlikte gönder; yazarlar bakabilsin. Yalnız bunu işaretlerseniz saklanır.</span></label>
+          <button type="button" id="rate-send" class="quiet">Gönder</button>
+        </div>
+        <div class="rate-row" id="rate-site-row">
+          <p class="rate-q" id="rate-site-q">Sayfayı kullanmak nasıldı?</p>
+          <div class="stars" id="rate-site" role="radiogroup" aria-labelledby="rate-site-q"></div>
+          <span class="stars-word" id="rate-site-word" aria-hidden="true"></span>
+        </div>
+        <p class="hint" id="rate-status" role="status" aria-live="polite"></p>
+      </section>
+    </section>
+
+    <section class="card" aria-labelledby="python-title">
+      <header class="card-head">
+        <h2 id="python-title">Aynısı Python'da</h2>
+        <p class="sub">Bu sayfa yayımlanan paketi çalıştırır. Kod, yukarıda seçilen ayarları izler.</p>
+      </header>
+      <div class="code"><pre id="install-code">pip install tsdetect</pre><button type="button" class="quiet copy" data-copy="install-code">Kopyala</button></div>
+      <div class="code"><pre id="python-code"></pre><button type="button" class="quiet copy" data-copy="python-code">Kopyala</button></div>
+      <p class="hint">Ağırlıklar (yaklaşık 320 MB) ilk kullanımda Hugging Face Hub'dan indirilir ve önbelleğe alınır. GPU gerekmez. Daha fazlası <a href="https://github.com/KereMath/ts-detection#use">README</a>'de; tarayıcıda çalıştırmak için <a href="https://colab.research.google.com/github/KereMath/ts-detection/blob/main/notebooks/quickstart.ipynb">Colab defteri</a>.</p>
+    </section>
+
+    <section class="card" aria-labelledby="names-title">
+      <header class="card-head">
+        <h2 id="names-title">Adlar ne anlama geliyor</h2>
+        <p class="sub">Bir seri, taban tipiyle ve içinde olup bitenle tanımlanır.</p>
+      </header>
+
+      <p class="eyebrow">Taban tipi: serinin kendi başına nasıl davrandığı</p>
+      <div class="terms">
+        <div class="term"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="stationary" aria-hidden="true"></svg>
+          <h3>Durağan</h3><p>Sabit bir düzeyin çevresinde, sabit bir yayılımla oynar. Zamanla hiçbir özelliği değişmez.</p></div>
+        <div class="term"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="deterministic_trend" aria-hidden="true"></svg>
+          <h3>Deterministik trend</h3><p>Sabit bir doğrunun ya da eğrinin çevresinde oynar. Trendi çıkarınca geriye durağan bir seri kalır.</p></div>
+        <div class="term"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="stochastic_trend" aria-hidden="true"></svg>
+          <h3>Stokastik trend</h3><p>Rastgele yürüyüş gibi gezinir: her şok seride kalır, bu yüzden bir düzeye geri dönmez.</p></div>
+        <div class="term"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="volatility" aria-hidden="true"></svg>
+          <h3>Volatilite</h3><p>Düzey korunur ama yayılım korunmaz: sakin kesimlerle hareketli kesimler birbirini izler.</p></div>
+      </div>
+
+      <p class="eyebrow">Olaylar: seride ne oluyor ve nerede</p>
+      <div class="terms">
+        <div class="term c-point_anomaly"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="point_anomaly" aria-hidden="true"></svg>
+          <h3>Nokta anomalisi</h3><p>Komşularından uzak tek bir değer.</p></div>
+        <div class="term c-collective_anomaly"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="collective_anomaly" aria-hidden="true"></svg>
+          <h3>Kolektif anomali</h3><p>Bir grup olarak olağandışı olan, art arda gelen değerler. Sonrasında seri eskisi gibi sürer.</p></div>
+        <div class="term c-mean_shift"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="mean_shift" aria-hidden="true"></svg>
+          <h3>Ortalama kayması</h3><p>Düzey bir noktada sıçrar ve orada kalır.</p></div>
+        <div class="term c-variance_shift"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="variance_shift" aria-hidden="true"></svg>
+          <h3>Varyans kayması</h3><p>Yayılım bir noktada değişir ve öyle kalır.</p></div>
+        <div class="term c-trend_shift"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="trend_shift" aria-hidden="true"></svg>
+          <h3>Trend kayması</h3><p>Eğim bir noktada değişir.</p></div>
+        <div class="term c-contextual_anomaly"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="contextual_anomaly" aria-hidden="true"></svg>
+          <h3>Bağlamsal anomali</h3><p>Büyüklüğü olağan ama yeri yanlış bir değer; örneğin dönemin düşük olduğu yerde yüksek bir değer. Yalnız açıldığında aranır.</p></div>
+      </div>
+
+      <p class="eyebrow">Ayrıca bildirilenler</p>
+      <div class="terms">
+        <div class="term"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="seasonal_cycle" aria-hidden="true"></svg>
+          <h3>Mevsimsel dönem</h3><p>Sabit sayıda adımda bir tekrarlayan örüntü. Mevsimsellik adımı 7, 12, 24 ve 52 adımlık dönemleri arar.</p></div>
+        <div class="term wide">
+          <h3>Bir seri nasıl adlandırılır</h3><p>Taban tipiyle ve taşıdığıyla: “Stokastik trend + ortalama kayması”. Durağan tabanda ad yalnız serinin taşıdığıdır: “Ortalama kayması”, “Mevsimsellik”. “Durağan” adı, olayı ve dönemi olmayan durağan tabanlı seriye ayrılmıştır; yalnız böyle bir seri durağan diye bildirilir.</p></div>
+      </div>
+      <p class="hint">Çizimler bu sayfa için uydurulmuştur; dedektörün çıktısı değildir.</p>
+    </section>
+
+    <section class="card about" aria-labelledby="about-title">
+      <div>
+        <h2 id="about-title">Hakkında</h2>
+        <p>ts-detection, Kerem Recep Gür'ün <em>Classification of Time Series Data Based on Statistical Properties Using Machine Learning Models</em> başlıklı yüksek lisans tezine eşlik eder (Orta Doğu Teknik Üniversitesi, Bilgisayar Mühendisliği Bölümü).</p>
+        <p>Mevsimsellik adımı ve CNN–BiLSTM olay modelleri Pınar Cemre Yazıcı'nındır ve BeTiSe projesinin parçasıdır. Eğitim verisi BeTiSe üretecinden gelir.</p>
+        <p class="about-links"><a href="https://github.com/KereMath/ts-detection">Kod</a><a href="https://pypi.org/project/tsdetect/">Paket</a><a href="https://huggingface.co/keremath/ts-detection">Ağırlıklar</a><a href="https://doi.org/10.5281/zenodo.25627752">Veri</a></p>
+      </div>
+      <div>
+        <h2>Nasıl atıf yapılır</h2>
+        <div class="cite"><p id="cite-paper">Gür, K., Yazıcı, P., Erkaya, P., Türkmen, Y., Baytak, B., Güzel, İ., Karagöz, P., Yozgatlıgil, C. (2026). BeTiSe: A Comprehensive Benchmark Dataset for Univariate Time Series Stationarity and Structural Analysis. Computer Sciences &amp; Mathematics Forum, 16(1), 24. https://doi.org/10.3390/cmsf2026016024</p>
+          <button type="button" class="quiet copy" data-copy="cite-paper">Kopyala</button></div>
+        <div class="cite"><p id="cite-data">Gür, K., Yazıcı, P. C., Erkaya, P., Türkmen, Y., Baytak, B., Güzel, İ., Karagöz, P., Yozgatlıgil, C. (2026). ts-detection Dataset: Synthetic Time Series with Base Type, Event Type and Event Location Labels. Zenodo. https://doi.org/10.5281/zenodo.25627752</p>
+          <button type="button" class="quiet copy" data-copy="cite-data">Kopyala</button></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>Getirdiğiniz seri bellekte işlenir ve saklanmaz.<!--ratings-note--> On örnek serinin cevapları saklanır; bu yüzden hemen gelir. Ağlar sentetik veriyle eğitildi.<!--visits-note--></p>
+  </footer>
+
+  <div class="toast" id="toast" hidden>
+    <span class="toast-spin" aria-hidden="true"></span>
+    <span class="toast-words" aria-hidden="true"><span id="toast-text"></span><span class="toast-sub" id="toast-sub"></span></span>
+    <span class="toast-time" id="toast-time" aria-hidden="true"></span>
+    <button type="button" id="toast-stop">Durdur</button>
+  </div>
+</div>
+<script src="static/tr.js" defer></script>
+<script src="static/app.js" defer></script>
+</body>
+</html>

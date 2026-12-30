@@ -241,8 +241,14 @@ def test_ratings_are_read_with_the_key(client, monkeypatch, tmp_path):
     assert row["result_stars"] == 2 and row["with_series"] is True and "series" not in row
     (row,) = client.get("/api/ratings?rows=5&series=true", headers={"Authorization": "Bearer " + key}).json()["rows"]
     assert row["series"] == values
+    # one rating is taken out, with the key only
+    assert client.delete("/api/ratings/" + rating()["id"]).status_code == 404 and store.summary()["ratings"] == 1
+    assert client.delete("/api/ratings/" + rating()["id"], headers={"Authorization": "Bearer " + key}).status_code == 204
+    assert store.summary()["ratings"] == 0
+    assert client.delete("/api/ratings/no-such-rating-0000", headers={"Authorization": "Bearer " + key}).status_code == 204
     monkeypatch.setattr(demo, "RATINGS", None)
     assert client.get("/api/ratings", headers={"Authorization": "Bearer " + key}).status_code == 404
+    assert client.delete("/api/ratings/" + rating()["id"], headers={"Authorization": "Bearer " + key}).status_code == 404
 
 
 def test_ratings_come_from_the_settings(monkeypatch, tmp_path):
@@ -253,6 +259,87 @@ def test_ratings_come_from_the_settings(monkeypatch, tmp_path):
     assert demo.ratings.Store.from_environment().address.startswith("postgresql://") and demo.ratings.Store.from_environment().path is None
     monkeypatch.setenv("DATABASE_URL", "mysql://elsewhere")
     assert demo.ratings.Store.from_environment().address is None
+
+
+def skeleton(text, without=None):
+    """What holds a page together: its tags with their ids, classes, names and values, in order; not its words."""
+    from html.parser import HTMLParser
+    words = {"lang", "hreflang", "aria-label", "title", "placeholder", "content"}
+    found = []
+
+    class Reader(HTMLParser):
+        def handle_starttag(self, tag, attributes):
+            kept = {name: value for name, value in attributes if name not in words}
+            if without and kept.get("src") == without:
+                return
+            if kept.get("id") == "lang":
+                kept.pop("href")
+            found.append((tag, tuple(sorted(kept.items(), key=lambda item: item[0]))))
+
+    Reader().feed(text)
+    return found
+
+
+def test_turkish_page(client, monkeypatch, tmp_path):
+    """The page in Turkish: the same page at /tr, with its own words and its own address."""
+    english, turkish = client.get("/"), client.get("/tr")
+    assert turkish.status_code == 200 and '<html lang="tr">' in turkish.text and "<h1>Bu zaman serisinde ne var?</h1>" in turkish.text
+    assert "style=" not in turkish.text and "<script>" not in turkish.text
+    assert turkish.headers["content-security-policy"] == english.headers["content-security-policy"]
+    files = [(ROOT / "demo" / "static" / name).read_text(encoding="utf-8") for name in ("index.html", "index.tr.html")]
+    assert len(skeleton(files[0])) > 300 and skeleton(files[1], without="static/tr.js") == skeleton(files[0])
+    assert turkish.text.index('src="static/tr.js"') < turkish.text.index('src="static/app.js"') and "static/tr.js" not in english.text
+    assert client.get("/static/tr.js").status_code == 200 and client.head("/tr").status_code == 200
+    assert client.get("/tr", headers={"If-None-Match": turkish.headers["etag"]}).status_code == 304
+    # each page says where it is and where the other one is
+    for page, path in ((english, "/"), (turkish, "/tr")):
+        assert f'<link rel="canonical" href="http://testserver{path}">' in page.text
+        for language, other in (("en", "/"), ("tr", "/tr"), ("x-default", "/")):
+            assert f'<link rel="alternate" hreflang="{language}" href="http://testserver{other}">' in page.text
+    assert 'href="tr" hreflang="tr" lang="tr"><span class="lang-name">Türkçe</span>' in english.text
+    assert 'href="./" hreflang="en" lang="en"><span class="lang-name">English</span>' in turkish.text
+    assert '"inLanguage": "tr"' in turkish.text and '"url": "http://testserver/tr"' in turkish.text and '"inLanguage": "en"' in english.text
+    assert "Değişim noktası tespiti" in turkish.text and "Change point detection" in english.text and "Change point detection" not in turkish.text
+    assert 'property="og:locale" content="tr_TR"' in turkish.text and 'property="og:locale" content="en_US"' in english.text
+    slash = client.get("/tr/?example=2&gate=off", follow_redirects=False)
+    assert slash.status_code == 301 and slash.headers["location"] == "/tr?example=2&gate=off"
+    listed = client.get("/sitemap.xml").text
+    assert "<loc>http://testserver/</loc>" in listed and "<loc>http://testserver/tr</loc>" in listed and listed.count('hreflang="tr" href="http://testserver/tr"') == 2
+    # what the server writes into the page is in the language of the page
+    assert demo.PAGES["tr"]["ratings"] not in turkish.text and "<!--" not in turkish.text
+    monkeypatch.setattr(demo, "RATINGS", demo.ratings.Store(path=str(tmp_path / "ratings.db")))
+    monkeypatch.setenv("TSDETECT_DEMO_ANALYTICS", "0123456789abcdef0123456789abcdef")
+    english, turkish = client.get("/"), client.get("/tr")
+    assert demo.PAGES["tr"]["ratings"] in turkish.text and demo.PAGES["tr"]["visits"] in turkish.text and demo.RATINGS_NOTE not in turkish.text
+    assert demo.RATINGS_NOTE in english.text and demo.VISITS_NOTE in english.text and demo.PAGES["tr"]["visits"] not in english.text
+    assert "static.cloudflareinsights.com" in turkish.headers["content-security-policy"] and "beacon.min.js" in turkish.text
+
+
+def test_every_word_has_its_turkish():
+    """Every word that the page's code asks for is in the Turkish table, and the table holds nothing else."""
+    import re
+    code = (ROOT / "demo" / "static" / "app.js").read_text(encoding="utf-8")
+    table = (ROOT / "demo" / "static" / "tr.js").read_text(encoding="utf-8")
+    asked = set(re.findall(r'\bt\("([a-z0-9.]+)"', code)) | set(re.findall(r'\bwords\("([a-z]+)"', code)) | {"server"}
+    held = re.findall(r'^    "([a-z0-9.]+)":', table, flags=re.M)
+    assert len(asked) > 120 and len(held) == len(set(held)) and asked == set(held), (sorted(asked - set(held)), sorted(set(held) - asked))
+
+
+def test_what_the_server_says_has_its_turkish():
+    """The messages with which the server refuses a series, a file or a rating are matched by a line of the Turkish table."""
+    import re
+    table = (ROOT / "demo" / "static" / "tr.js").read_text(encoding="utf-8")
+    lines = [re.compile(source) for source in re.findall(r"^      \[/(\^.+?\$)/, ", table, flags=re.M)]
+    server = (ROOT / "demo" / "app.py").read_text(encoding="utf-8")
+    reader = (ROOT / "demo" / "read_file.py").read_text(encoding="utf-8")
+    said = re.findall(r'HTTPException\(\d+, f?"([^"]+)"', server) + re.findall(r'Unreadable\(f?"([^"]+)"\)', reader) + re.findall(r'"error": f?"([^"]+)"', reader)
+    said = {re.sub(r"\{[^{}]*\}", "12", re.sub(r"\{'more than ' if more else ''\}", "", message)) for message in said}
+    said -= {"Not Found", "The ratings could not be read.", "The rating could not be removed."}          # the last two are for who holds the key
+    assert len(lines) >= 25 and len(said) >= 20
+    for message in sorted(said):
+        assert any(line.match(message) for line in lines), message
+    assert any(line.match("The file has more than 10,000 rows; this page accepts series of 50 to 10,000 values.") for line in lines)
+    assert any(line.match("Sheet “prices”, the first of 3 sheets.") for line in lines)
 
 
 def test_examples_are_kept(client):

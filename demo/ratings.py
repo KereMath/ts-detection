@@ -12,6 +12,7 @@ With neither set the page does not ask for ratings.
     python demo/ratings.py                     # how many ratings there are, and their means
     python demo/ratings.py --rows 20           # the latest rows, without the series
     python demo/ratings.py --export out.jsonl  # every row as a line of JSON, with the series that were sent
+    python demo/ratings.py --remove ID         # take one rating out
 
 These read the store that the two settings name. To read the ratings of a page that runs elsewhere, give its address:
 the page answers at /api/ratings to who sends the secret that it was started with (TSDETECT_DEMO_RATINGS_KEY, which
@@ -24,6 +25,7 @@ import json
 import os
 import sqlite3
 import threading
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
@@ -103,6 +105,9 @@ class Store:
                          as_text(record.get("wrong")), record.get("note") or None, as_text(record.get("summary")),
                          record.get("lang"), record.get("version"), as_text(record.get("series"))))
 
+    def remove(self, name):
+        self.run("DELETE FROM ratings WHERE id = ?", (name,))
+
     def rows(self, count=None, series=False):
         """The rows as dictionaries, the latest first."""
         names = [name for name in COLUMNS if series or name != "series"]
@@ -140,6 +145,11 @@ class Site:
     def summary(self):
         return self.read()["summary"]
 
+    def remove(self, name):
+        request = urllib.request.Request(f"{self.address}/api/ratings/{urllib.parse.quote(name, safe='')}", method="DELETE",
+                                         headers={"Authorization": "Bearer " + self.key, "User-Agent": "tsdetect-ratings"})
+        urllib.request.urlopen(request, timeout=60).close()
+
     def rows(self, count=None, series=False):
         return self.read(count or 100000, series)["rows"]
 
@@ -148,6 +158,7 @@ def main():
     parser = argparse.ArgumentParser(description="The ratings of the ts-detection demo page")
     parser.add_argument("--rows", type=int, help="print the latest rows, without the series")
     parser.add_argument("--export", help="write every row to this file, one line of JSON each, with the series that were sent")
+    parser.add_argument("--remove", metavar="ID", help="take one rating out of the store")
     parser.add_argument("--site", help="address of a page that runs elsewhere; its secret is taken from TSDETECT_DEMO_RATINGS_KEY")
     arguments = parser.parse_args()
     if arguments.site:
@@ -159,6 +170,8 @@ def main():
         store = Store.from_environment()
     if store is None:
         raise SystemExit("Set DATABASE_URL or TSDETECT_DEMO_RATINGS to say where the ratings are, or give --site.")
+    if arguments.remove:
+        store.remove(arguments.remove)
     print(json.dumps(store.summary(), indent=2))
     if arguments.rows:
         for row in store.rows(arguments.rows):

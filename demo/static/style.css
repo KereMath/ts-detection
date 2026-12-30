@@ -88,6 +88,12 @@ button { touch-action: manipulation; }
 .mark rect { fill: var(--text-primary); }
 .mark path { fill: none; stroke: var(--plane); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .chip { font-size: 12px; font-weight: 500; color: var(--text-secondary); border: 1px solid var(--border-strong); border-radius: 999px; padding: 0 8px; line-height: 20px; }
+.lang {
+  margin-left: auto; padding: 4px 11px; font-size: 13px; line-height: 20px; color: var(--text-secondary); text-decoration: none;
+  border: 1px solid var(--border-strong); border-radius: 999px;
+}
+.lang:hover { color: var(--text-primary); background: var(--hover); }
+.lang-code { display: none; }
 .menu > summary { display: none; }
 .links { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 -10px; }
 .links a { color: var(--text-secondary); text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: 8px; }
@@ -460,7 +466,11 @@ h3 { margin: 0 0 3px; font-size: 14px; line-height: 1.35; font-weight: 600; }
   .sources, .options, .verdict, .about { grid-template-columns: minmax(0, 1fr); }
   .bar-row { grid-template-columns: 118px 1fr 36px; }
   /* the links fold into a menu, so the top stays one line */
-  .bar { flex-wrap: nowrap; position: relative; padding-top: 7px; padding-bottom: 7px; }
+  .bar { flex-wrap: nowrap; position: relative; gap: 4px 10px; padding-top: 7px; padding-bottom: 7px; }
+  /* the other language is its two letters here; its name stays for a screen reader */
+  .lang { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; padding: 0 12px; font-size: 14px; border-radius: 10px; color: var(--text-primary); }
+  .lang-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .lang-code { display: inline; }
   .menu > summary {
     display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; list-style: none; cursor: pointer;
     font-size: 14px; color: var(--text-primary); border: 1px solid var(--border-strong); border-radius: 10px;
@@ -522,6 +532,14 @@ h3 { margin: 0 0 3px; font-size: 14px; line-height: 1.35; font-weight: 600; }
   button.copy { height: 38px; }
   .chip-toggle { padding: 0 14px; }
   .toast button { height: 40px; }
+}
+@media (max-width: 400px) {
+  .brand .chip { display: none; }          /* the version gives its place to the language and the menu */
+}
+@media (max-width: 340px) {
+  .bar { gap: 4px 6px; }
+  .brand { white-space: nowrap; }
+  .menu > summary { padding: 0 10px; }
 }
 @media (max-width: 480px) {
   .term.wide { grid-column: auto; }

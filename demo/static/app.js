@@ -1,18 +1,30 @@
 "use strict";
 /* Page of the ts-detection demo. Everything that comes from the user or the server is written with textContent. */
 
-const NAMES = {
+/* The words of the page. The page in another language loads a table of its words before this file; what the table
+   does not hold is said in English. A word that depends on numbers or names is a function of them in the table. */
+const TR = document.documentElement.lang === "tr";
+const WORDS = window.TEXTS || null;
+const LOCALE = TR ? "tr-TR" : "en-US";
+function t(key, english, ...parts) {
+  const own = WORDS ? WORDS[key] : undefined;
+  return own === undefined || own === null ? english : typeof own === "function" ? own(...parts) : own;
+}
+/* A table of words: the English ones, replaced by those of the page's language where it has them. */
+function words(key, english) { return Object.assign(english, (WORDS && WORDS[key]) || {}); }
+
+const NAMES = words("names", {
   point_anomaly: "Point anomaly", collective_anomaly: "Collective anomaly", mean_shift: "Mean shift",
   variance_shift: "Variance shift", trend_shift: "Trend shift", contextual_anomaly: "Contextual anomaly",
   stationary: "Stationary", deterministic_trend: "Deterministic trend", stochastic_trend: "Stochastic trend",
   volatility: "Volatility",
-};
+});
 /* The colour of an event type follows the type, in this fixed order. */
 const ORDER = ["point_anomaly", "collective_anomaly", "mean_shift", "variance_shift", "trend_shift", "contextual_anomaly"];
-const SOURCES = { unet: "the U-Net segmentation network", cnn_bilstm: "the CNN–BiLSTM models" };
+const SOURCES = words("sources", { unet: "the U-Net segmentation network", cnn_bilstm: "the CNN–BiLSTM models" });
 /* Files of these kinds are read by the server; every other file is read here as text. */
 const SERVER_FILES = ["xlsx", "xls", "parquet", "npz", "npy"];
-const KINDS = "Use CSV, TXT, XLSX, XLS, Parquet or NPZ.";
+const KINDS = t("kinds", "Use CSV, TXT, XLSX, XLS, Parquet or NPZ.");
 const SVG = "http://www.w3.org/2000/svg";
 const state = {
   info: { min_points: 50, max_points: 10000, max_upload: 5000000, examples: [] },
@@ -26,15 +38,6 @@ const state = {
 };
 const LEAST = 12;     // the chart never shows fewer time steps than this
 const coarse = window.matchMedia("(pointer: coarse)");
-/* The words of the page. The page in another language loads a table of its words before this file; what the table
-   does not hold is said in English. A word that depends on numbers or names is a function of them in the table. */
-const TR = document.documentElement.lang === "tr";
-const WORDS = window.TEXTS || null;
-function t(key, english, ...parts) {
-  const own = WORDS ? WORDS[key] : undefined;
-  return own === undefined || own === null ? english : typeof own === "function" ? own(...parts) : own;
-}
-
 const $ = (id) => document.getElementById(id);
 function html(tag, className, text, parent) {
   const node = document.createElement(tag);
@@ -49,15 +52,19 @@ function svg(tag, attributes, parent) {
   if (parent) parent.appendChild(node);
   return node;
 }
-const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+/* Numbers are written the way the language of the page writes them: 1,234.5 in English, 1.234,5 in Turkish. What is
+   downloaded (CSV, JSON) and what is drawn keeps the plain form. */
+const whole = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
+function mark(text) { return TR ? text.replace(".", ",") : text; }
+function fixed(value, digits) { return mark(value.toFixed(digits)); }
 function number(value, digits) {
   if (!Number.isFinite(value)) return "–";
   const size = Math.abs(value);
-  if (size !== 0 && (size >= 1e6 || size < 1e-3)) return value.toExponential(2).replace("-", "−");
-  return new Intl.NumberFormat("en-US", { maximumFractionDigits: digits === undefined ? 3 : digits }).format(value).replace("-", "−");
+  if (size !== 0 && (size >= 1e6 || size < 1e-3)) return mark(value.toExponential(2)).replace("-", "−");
+  return new Intl.NumberFormat(LOCALE, { maximumFractionDigits: digits === undefined ? 3 : digits }).format(value).replace("-", "−");
 }
 function plural(count, word) { return count + " " + (count === 1 ? word : word.endsWith("y") ? word.slice(0, -1) + "ies" : word + "s"); }
-function listed(parts) { return parts.length < 2 ? parts.join("") : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1]; }
+function listed(parts) { return parts.length < 2 ? parts.join("") : parts.slice(0, -1).join(", ") + t("and", " and ") + parts[parts.length - 1]; }
 function cycles(periods, sentence) {
   const text = periods.length === 1 ? "a seasonal cycle of " + periods[0] + " steps" : "seasonal cycles of " + listed(periods.map(String)) + " steps";
   return sentence ? text.charAt(0).toUpperCase() + text.slice(1) + (periods.length === 1 ? " was" : " were") : text;
@@ -85,11 +92,11 @@ function spark(node, values) {
 /* Text -> numbers. Entries are separated by white space, semicolons or commas. Two ways of writing a number with a
    comma are recognised when every entry fits them: 12,5 and 1.234,5 (decimal comma, points between the thousands),
    and 1,234.5 (commas between the thousands). `reading` says which one was used, so that the page can say so. */
-const READINGS = {
+const READINGS = words("readings", {
   comma: "Commas were read as decimal commas.",
   "comma and points": "Commas were read as decimal commas and points as marks between thousands: 1.234,5 is 1234.5.",
   thousands: "Commas were read as marks between thousands: 1,234.5 is 1234.5.",
-};
+});
 function parseNumbers(text) {
   let source = text.trim();
   if (!source) return { values: [], bad: [], reading: null };
@@ -131,13 +138,14 @@ function parseTable(text) {
     const cells = rows.map((row) => row[j]).filter((cell) => cell !== undefined && cell !== "");
     const numbers = cells.map(toNumber).filter(Number.isFinite);
     if (cells.length && numbers.length >= 0.9 * cells.length)
-      columns.push({ name: name || "column " + (j + 1), values: numbers, skipped: cells.length - numbers.length });
+      columns.push({ name: name || t("column.n", "column " + (j + 1), j + 1), values: numbers, skipped: cells.length - numbers.length });
   });
   return columns.length ? columns : null;
 }
 
 function notNumbers(bad) {
-  return plural(bad.length, "entry") + (bad.length === 1 ? " is not a number" : " are not numbers") + ", for example “" + bad[0].slice(0, 20) + "”.";
+  return t("not.numbers", plural(bad.length, "entry") + (bad.length === 1 ? " is not a number" : " are not numbers") + ", for example “" + bad[0].slice(0, 20) + "”.",
+    bad.length, bad[0].slice(0, 20));
 }
 
 /* What was entered, and what stands in the way of analysing it: entries that are not numbers ("bad"), too many
@@ -150,18 +158,18 @@ function current() {
   if (parsed.bad.length) { kind = "bad"; problem = notNumbers(parsed.bad); }
   else if (count < low || count > high) {
     kind = count > high ? "long" : "short";
-    problem = "The series has " + whole.format(count) + " values; this page accepts " + low + " to " + whole.format(high) + ".";
+    problem = t("series.range", "The series has " + whole.format(count) + " values; this page accepts " + low + " to " + whole.format(high) + ".", count, low, high);
   }
   return { values: parsed.values, problem, kind, reading: parsed.reading, bad: parsed.bad };
 }
 
 function showCount() {
   const { values, reading, bad, kind } = current();
-  let text = "No values yet.";
+  let text = t("no.values", "No values yet.");
   if (values.length) {
     let low = Infinity, high = -Infinity;
     for (const value of values) { if (value < low) low = value; if (value > high) high = value; }
-    text = whole.format(values.length) + " values, from " + number(low) + " to " + number(high) + ".";
+    text = t("values.range", whole.format(values.length) + " values, from " + number(low) + " to " + number(high) + ".", values.length, low, high);
     if (reading) text += " " + READINGS[reading];
   }
   if (state.note) text += " " + state.note;
@@ -184,14 +192,17 @@ function showNotice(kind, values, bad) {
   if (kind === "bad") {
     const one = bad.length === 1;
     text = notNumbers(bad);
-    if (count) offer("Skip " + (one ? "it" : "them") + (count >= low && count <= high ? " and analyze" : ""), () => keep(values,
-      plural(bad.length, "entry") + " that " + (one ? "was not a number was" : "were not numbers were") + " skipped; the time steps count the values that are left."));
+    const fits = count >= low && count <= high;
+    if (count) offer(t("skip", "Skip " + (one ? "it" : "them") + (fits ? " and analyze" : ""), one, fits), () => keep(values,
+      t("skipped.note", plural(bad.length, "entry") + " that " + (one ? "was not a number was" : "were not numbers were") + " skipped; the time steps count the values that are left.", bad.length)));
   } else if (kind === "long") {
-    text = whole.format(count) + " values: " + whole.format(count - high) + " more than this page takes.";
-    offer("Analyze the first " + whole.format(high), () => keep(values.slice(0, high), "These are the first " + whole.format(high) + " of " + whole.format(count) + " values."));
-    offer("Analyze the last " + whole.format(high), () => keep(values.slice(-high), "These are the last " + whole.format(high) + " of " + whole.format(count) + " values; time step 0 is the first of them."));
+    text = t("too.many", whole.format(count) + " values: " + whole.format(count - high) + " more than this page takes.", count, count - high);
+    offer(t("first.n", "Analyze the first " + whole.format(high), high),
+      () => keep(values.slice(0, high), t("first.note", "These are the first " + whole.format(high) + " of " + whole.format(count) + " values.", high, count)));
+    offer(t("last.n", "Analyze the last " + whole.format(high), high),
+      () => keep(values.slice(-high), t("last.note", "These are the last " + whole.format(high) + " of " + whole.format(count) + " values; time step 0 is the first of them.", high, count)));
   } else if (kind === "short" && count) {
-    text = plural(count, "value") + ": this page needs at least " + low + ".";
+    text = t("too.few", plural(count, "value") + ": this page needs at least " + low + ".", count, low);
   }
   $("notice-text").textContent = text;
   $("notice").hidden = !text;
@@ -231,6 +242,13 @@ function forget() {            /* what was entered no longer comes from an examp
   $("file-name").hidden = true;
 }
 
+/* The name of an example, from its label. The server sends the English name; the page in another language builds its
+   own from the base type, the event types and the cycles. */
+function nameOf(example) {
+  const truth = example.truth;
+  return t("series.name", example.name || NAMES[truth.base] || truth.base, truth.base, truth.events, truth.seasonal_periods);
+}
+
 function exampleCard(example) {
   const truth = example.truth;
   const card = html("button", "example", null, $("examples"));
@@ -240,22 +258,22 @@ function exampleCard(example) {
   const line = svg("svg", { class: "spark", viewBox: "0 0 160 40", preserveAspectRatio: "none", "aria-hidden": "true" }, card);
   /* the name of the series: on a stationary base it is what the series carries */
   const carries = truth.events.length > 0 || truth.seasonal_periods.length > 0;
-  html("span", "example-title", example.name || NAMES[truth.base] || truth.base, card);
+  html("span", "example-title", nameOf(example), card);
   const parts = [];
-  if (truth.base === "stationary") parts.push(carries ? "stationary base" : "no event, no cycle");
-  if (truth.seasonal_periods.length) parts.push("cycle of " + listed(truth.seasonal_periods.map(String)) + " steps");
+  if (truth.base === "stationary") parts.push(carries ? t("stationary.base", "stationary base") : t("no.event.no.cycle", "no event, no cycle"));
+  if (truth.seasonal_periods.length) parts.push(t("cycle.of", "cycle of " + listed(truth.seasonal_periods.map(String)) + " steps", truth.seasonal_periods));
   if (parts.length) html("span", "example-sub", parts.join(" · "), card);
-  html("span", "example-sub", whole.format(example.length) + " points", card);
-  card.title = "Example " + (example.id + 1) + ": the true labels of the series";
+  html("span", "example-sub", t("n.points", whole.format(example.length) + " points", example.length), card);
+  card.title = t("example.title", "Example " + (example.id + 1) + ": the true labels of the series", example.id + 1);
   card.addEventListener("click", () => loadExample(example.id));
   spark(line, example.preview);
 }
 
 async function loadExample(id) {
-  setStatus("Loading the example…");
+  setStatus(t("loading.example", "Loading the example…"));
   try {
     const response = await fetch("api/examples/" + encodeURIComponent(id));
-    if (!response.ok) throw new Error("The example could not be loaded.");
+    if (!response.ok) throw new Error(t("example.failed", "The example could not be loaded."));
     const body = await response.json();
     forget();
     markExample(id);
@@ -274,7 +292,8 @@ function firstChoice(columns) {
 
 function useColumn(j) {
   const column = state.table[j];
-  state.note = column.skipped ? plural(column.skipped, "cell") + " that " + (column.skipped === 1 ? "is" : "are") + " not a number " + (column.skipped === 1 ? "was" : "were") + " skipped." : "";
+  state.note = !column.skipped ? ""
+    : t("cells.skipped", plural(column.skipped, "cell") + " that " + (column.skipped === 1 ? "is" : "are") + " not a number " + (column.skipped === 1 ? "was" : "were") + " skipped.", column.skipped);
   if (state.tableNote) state.note = (state.note + " " + state.tableNote).trim();
   setValues(column.values);
 }
@@ -282,25 +301,25 @@ function useColumn(j) {
 async function readFile(file) {
   if (!file) return;
   const kind = (/\.([A-Za-z0-9]+)$/.exec(file.name) || ["", ""])[1].toLowerCase();
-  if (file.size > state.info.max_upload) { setStatus("The file is larger than 5 MB.", true); return; }
+  if (file.size > state.info.max_upload) { setStatus(t("file.large", "The file is larger than 5 MB."), true); return; }
   forget();
   $("file-name").textContent = file.name;
   $("file-name").hidden = false;
   try {
     let columns = null, note = "", prefer = "last";
     if (SERVER_FILES.includes(kind)) {
-      setStatus("Reading the file…");
+      setStatus(t("reading.file", "Reading the file…"));
       const response = await fetch("api/read?name=" + encodeURIComponent(file.name), {
         method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
       });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "The file could not be read (" + response.status + ").");
+      if (!response.ok) throw new Error(typeof body.detail === "string" ? fromServer(body.detail) : t("file.failed.status", "The file could not be read (" + response.status + ").", response.status));
       columns = body.columns;
       prefer = body.prefer;
-      note = [body.note, body.more ? "Only the first " + columns.length + " columns of numbers are offered." : ""].filter(Boolean).join(" ");
+      note = [body.note ? fromServer(body.note) : "", body.more ? t("first.columns", "Only the first " + columns.length + " columns of numbers are offered.", columns.length) : ""].filter(Boolean).join(" ");
     } else {
       const text = await file.text();
-      if (text.slice(0, 4000).includes("\u0000")) throw new Error("This is not a text file. " + KINDS);
+      if (text.slice(0, 4000).includes("\u0000")) throw new Error(t("not.text", "This is not a text file.") + " " + KINDS);
       columns = parseTable(text);
       if (!columns) {
         $("values").value = text;
@@ -323,7 +342,7 @@ async function readFile(file) {
     await run();
   } catch (error) {
     $("file-name").hidden = true;
-    setStatus(error.message || "The file could not be read.", true);
+    setStatus(error.message || t("file.failed", "The file could not be read."), true);
   }
 }
 
@@ -348,9 +367,9 @@ function ticket() {
    are the ones the detector takes for the options that were sent, in the order it takes them. */
 function standing(where, asked, seconds) {
   if (where.stage === "waiting") {
-    return { main: "Waiting in line", sub: where.ahead > 0 ? where.ahead + " series ahead of yours" : "Yours is next" };
+    return { main: t("wait.line", "Waiting in line"), sub: where.ahead > 0 ? t("wait.ahead", where.ahead + " series ahead of yours", where.ahead) : t("wait.next", "Yours is next") };
   }
-  if (where.stage === "starting") return { main: "Loading the networks", sub: "" };
+  if (where.stage === "starting") return { main: t("wait.networks", "Loading the networks"), sub: "" };
   const plan = [];
   if (asked.deseasonalize) plan.push("seasonality");
   plan.push("networks", "gate");
@@ -358,16 +377,16 @@ function standing(where, asked, seconds) {
   if (asked.contextual) plan.push("contextual");
   const at = plan.indexOf(where.stage);
   if (at < 0) return null;
-  const part = where.part ? " " + where.part[0] + " of " + where.part[1] : "";
-  const words = {
-    seasonality: "Seasonality step", networks: "U-Net" + part, gate: "Stationarity gate",
-    event_models: "CNN–BiLSTM model" + part, contextual: "Contextual anomalies",
+  const part = where.part ? t("part.of", " " + where.part[0] + " of " + where.part[1], where.part[0], where.part[1]) : "";
+  const stages = {
+    seasonality: t("stage.seasonality", "Seasonality step"), networks: "U-Net" + part, gate: t("stage.gate", "Stationarity gate"),
+    event_models: t("stage.models", "CNN–BiLSTM model") + part, contextual: t("stage.contextual", "Contextual anomalies"),
   };
   return {
-    main: "Step " + (at + 1) + " of " + plan.length + ": " + words[where.stage],
+    main: t("step.of", "Step " + (at + 1) + " of " + plan.length + ": " + stages[where.stage], at + 1, plan.length, stages[where.stage]),
     sub: where.stage !== "seasonality" ? ""
-      : seconds < 30 ? "Looking for a repeating cycle; most of the wait is here"
-        : "A long series with a strong cycle can take a minute; Stop ends it",
+      : seconds < 30 ? t("wait.cycle", "Looking for a repeating cycle; most of the wait is here")
+        : t("wait.long", "A long series with a strong cycle can take a minute; Stop ends it"),
   };
 }
 
@@ -390,7 +409,7 @@ async function run() {
   const { values, problem, kind } = current();
   if (problem) {
     const choices = (kind === "bad" && values.length > 0) || kind === "long";
-    setStatus(problem + (choices ? " What can be done is under the series." : ""), true);
+    setStatus(problem + (choices ? " " + t("see.notice", "What can be done is under the series.") : ""), true);
     if (choices) $("notice").scrollIntoView({ behavior: "smooth", block: "center" });
     return;
   }
@@ -400,19 +419,19 @@ async function run() {
   const button = $("run");
   button.disabled = true;
   button.classList.add("busy");
-  button.textContent = "Analyzing";
+  button.textContent = t("analyzing", "Analyzing");
   $("stop").hidden = false;
   for (const id of ["verdict", "result"]) $(id).classList.add("stale");
   const long = values.length > 2000;
-  setStatus(long ? "A long series usually takes 5 to 30 seconds; one with a strong cycle can take a minute." : "");
+  setStatus(long ? t("long.wait", "A long series usually takes 5 to 30 seconds; one with a strong cycle can take a minute.") : "");
   /* the wait is shown wherever the page is scrolled to: the step, the seconds that have passed, and a way out */
   const started = performance.now();
-  const points = whole.format(values.length) + " points";
-  $("toast-text").textContent = "Analyzing " + points;
-  $("toast-sub").textContent = long ? "Usually 5 to 30 seconds" : "";
+  const points = t("n.points", whole.format(values.length) + " points", values.length);
+  $("toast-text").textContent = t("analyzing.n", "Analyzing " + points, values.length);
+  $("toast-sub").textContent = long ? t("usually", "Usually 5 to 30 seconds") : "";
   $("toast-time").textContent = "";
   const waiting = setTimeout(() => { $("toast").hidden = false; }, 400);
-  const clock = setInterval(() => { $("toast-time").textContent = Math.round((performance.now() - started) / 1000) + " s"; }, 250);
+  const clock = setInterval(() => { $("toast-time").textContent = Math.round((performance.now() - started) / 1000) + t("seconds.short", " s"); }, 250);
   const asked = Object.assign(chosen(), { example: state.example });
   let looking = false, said = "";
   const watch = setInterval(async () => {
@@ -436,7 +455,7 @@ async function run() {
     });
     const body = await response.json().catch(() => ({}));
     if (mine !== asking) return;
-    if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "The request failed (" + response.status + ").");
+    if (!response.ok) throw new Error(typeof body.detail === "string" ? fromServer(body.detail) : t("request.failed.status", "The request failed (" + response.status + ").", response.status));
     const first = !state.result;
     state.values = values;
     state.result = body;
@@ -451,8 +470,8 @@ async function run() {
     showAgain();
     link();
     setStatus(response.headers.get("X-Answer") === "kept"
-      ? "This example was analysed earlier, in " + number(body.seconds, 1) + " s; its answer was kept."
-      : "Done in " + number(body.seconds, 1) + " s.");
+      ? t("kept.answer", "This example was analysed earlier, in " + number(body.seconds, 1) + " s; its answer was kept.", body.seconds)
+      : t("done.in", "Done in " + number(body.seconds, 1) + " s.", body.seconds));
     const top = $("verdict");
     top.classList.remove("fresh");
     void top.offsetWidth;
@@ -461,8 +480,8 @@ async function run() {
       top.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
     if (mine === asking) {
-      if (here.stopped) setStatus("Stopped: the series was not analysed.");
-      else setStatus(error.message || "The request failed.", true);
+      if (here.stopped) setStatus(t("stopped", "Stopped: the series was not analysed."));
+      else setStatus(error.message || t("request.failed", "The request failed."), true);
     }
   } finally {
     clearTimeout(waiting);
@@ -474,7 +493,7 @@ async function run() {
       $("stop").hidden = true;
       button.disabled = false;
       button.classList.remove("busy");
-      button.textContent = "Analyze";
+      button.textContent = t("analyze", "Analyze");
       for (const id of ["verdict", "result"]) $(id).classList.remove("stale");
     }
   }
@@ -493,21 +512,21 @@ function step(id, text, mode) {
 /* Where the answer and the label of an example part ways: base type, event types, seasonal cycle. The label holds
    no locations, so these are compared by name. */
 function differences(truth, r, counts) {
-  const notes = [], lower = (name) => (NAMES[name] || name).toLowerCase();
+  const notes = [], lower = (name) => (NAMES[name] || name).toLocaleLowerCase(LOCALE);
   const steps = (periods) => listed(periods.map(String)) + " steps";
   if (truth.base !== r.base)
-    notes.push("Base type: the label says " + lower(truth.base) + ", the detector says " + lower(r.base) + (r.gate_fired ? " (set by the gate)" : "") + ".");
+    notes.push(t("diff.base", "Base type: the label says " + lower(truth.base) + ", the detector says " + lower(r.base) + (r.gate_fired ? " (set by the gate)" : "") + ".", truth.base, r.base, r.gate_fired));
   const missed = ORDER.filter((name) => truth.events.includes(name) && !counts[name]);
   const extra = ORDER.filter((name) => counts[name] && !truth.events.includes(name));
-  if (missed.length) notes.push("In the label but not found: " + listed(missed.map(lower)) + ".");
-  if (extra.length) notes.push("Found but not in the label: " + listed(extra.map((name) => plural(counts[name], lower(name)))) + ".");
+  if (missed.length) notes.push(t("diff.missed", "In the label but not found: " + listed(missed.map(lower)) + ".", missed));
+  if (extra.length) notes.push(t("diff.extra", "Found but not in the label: " + listed(extra.map((name) => plural(counts[name], lower(name)))) + ".", extra, counts));
   const had = truth.seasonal_periods, got = r.seasonal_periods;
   if (!state.asked.deseasonalize) {
-    if (had.length) notes.push("The label has a seasonal cycle of " + steps(had) + "; it was not looked for, because the seasonality step is off.");
+    if (had.length) notes.push(t("diff.cycle.off", "The label has a seasonal cycle of " + steps(had) + "; it was not looked for, because the seasonality step is off.", had));
   } else {
     const lost = had.filter((period) => !got.includes(period)), added = got.filter((period) => !had.includes(period));
-    if (lost.length) notes.push("Seasonal cycle in the label but not found: " + steps(lost) + ".");
-    if (added.length) notes.push("Seasonal cycle found but not in the label: " + steps(added) + ".");
+    if (lost.length) notes.push(t("diff.cycle.lost", "Seasonal cycle in the label but not found: " + steps(lost) + ".", lost));
+    if (added.length) notes.push(t("diff.cycle.added", "Seasonal cycle found but not in the label: " + steps(added) + ".", added));
   }
   return notes;
 }
@@ -538,20 +557,22 @@ function render() {
 
   /* The name of the series. On a stationary base a series is named by what it carries: "stationary" alone
      means a stationary base with no event and no seasonal cycle. */
-  const name = r.name || (r.stationary ? "Stationary" : "Not stationary");
+  const name = t("series.name", r.name || (r.stationary ? "Stationary" : "Not stationary"), r.base, Object.keys(counts), r.seasonal_periods);
   const title = $("decision");
   title.textContent = name;
   title.classList.toggle("long", name.length > 26);
   title.classList.toggle("longer", name.length > 52);
   $("decision-badge").hidden = r.stationary;
   let reason;
-  if (r.gate_fired && r.stationary) reason = "The stationarity gate scored " + number(r.gate_score, 2) + ", at or above its threshold of " + number(r.gate_threshold, 2) + ".";
-  else if (r.stationary) reason = "Stationary base type, no event and no seasonal cycle.";
+  if (r.gate_fired && r.stationary)
+    reason = t("why.gate", "The stationarity gate scored " + number(r.gate_score, 2) + ", at or above its threshold of " + number(r.gate_threshold, 2) + ".", r.gate_score, r.gate_threshold);
+  else if (r.stationary) reason = t("why.stationary", "Stationary base type, no event and no seasonal cycle.");
   else {
     const carried = ORDER.filter((key) => counts[key]).map((key) => plural(counts[key], NAMES[key].toLowerCase()));
     if (r.seasonal_periods.length) carried.unshift(cycles(r.seasonal_periods));
-    if (r.base === "stationary") reason = "The base type is stationary, but the series carries " + listed(carried) + ". Such a series is named by what it carries, not by its base.";
-    else reason = "The base type is " + NAMES[r.base].toLowerCase() + (carried.length ? ", and the series carries " + listed(carried) : "") + ".";
+    if (r.base === "stationary")
+      reason = t("why.carries", "The base type is stationary, but the series carries " + listed(carried) + ". Such a series is named by what it carries, not by its base.", counts, r.seasonal_periods);
+    else reason = t("why.base", "The base type is " + NAMES[r.base].toLowerCase() + (carried.length ? ", and the series carries " + listed(carried) : "") + ".", r.base, counts, r.seasonal_periods);
   }
   $("decision-note").textContent = reason;
 
@@ -563,10 +584,10 @@ function render() {
     html("span", null, NAMES[name], tag);
     html("b", null, String(counts[name]), tag);
   }
-  if (!r.events.length) html("span", "none", r.gate_fired ? "None reported: the gate answered" : "None found", found);
+  if (!r.events.length) html("span", "none", r.gate_fired ? t("none.gate", "None reported: the gate answered") : t("none.found", "None found"), found);
   const cycle = $("cycle");
-  cycle.textContent = r.seasonal_periods.length ? listed(r.seasonal_periods.map((period) => "every " + period + " steps")).replace("e", "E")
-    : state.asked.deseasonalize ? "None found" : "Not looked for: the seasonality step is off";
+  cycle.textContent = r.seasonal_periods.length ? t("every.steps", listed(r.seasonal_periods.map((period) => "every " + period + " steps")).replace("e", "E"), r.seasonal_periods)
+    : state.asked.deseasonalize ? t("none.found", "None found") : t("cycle.off", "Not looked for: the seasonality step is off");
   cycle.classList.toggle("none", !r.seasonal_periods.length);
 
   /* an example comes with the label it was generated with: say whether the answer agrees with it */
@@ -575,9 +596,9 @@ function render() {
   if (example) {
     const notes = differences(example.truth, r, counts), cell = $("label");
     cell.textContent = "";
-    html("span", "label-name", example.name, cell);
-    html("span", "agreement" + (notes.length ? " differs" : ""), notes.length ? "Detector differs" : "Detector agrees", cell);
-    html("p", "label-note", notes.length ? notes.join(" ") : "Same base type, event types and seasonal cycle as the label.", cell);
+    html("span", "label-name", nameOf(example), cell);
+    html("span", "agreement" + (notes.length ? " differs" : ""), notes.length ? t("differs", "Detector differs") : t("agrees", "Detector agrees"), cell);
+    html("p", "label-note", notes.length ? notes.join(" ") : t("same.as.label", "Same base type, event types and seasonal cycle as the label."), cell);
   }
 
   $("base").textContent = NAMES[r.base] || r.base;
@@ -590,37 +611,37 @@ function render() {
     html("span", null, NAMES[name] || name, row);
     const track = html("div", "bar-track", null, row);
     html("div", "bar-fill", null, track).style.width = (100 * p).toFixed(1) + "%";
-    html("span", "bar-value", p.toFixed(2), row);
+    html("span", "bar-value", fixed(p, 2), row);
   }
-  $("base-note").textContent = r.gate_fired ? "Set by the stationarity gate. The bars are the probabilities from the U-Nets." : "Probabilities from the U-Nets.";
+  $("base-note").textContent = r.gate_fired ? t("base.note.gate", "Set by the stationarity gate. The bars are the probabilities from the U-Nets.") : t("base.note", "Probabilities from the U-Nets.");
 
   /* what each step did */
   const stepOn = state.asked.deseasonalize, periods = r.seasonal_periods;
-  if (!stepOn) step("step-season", "Switched off", "muted");
-  else if (periods.length) step("step-season", (periods.length === 1 ? "Cycle of " + periods[0] : "Cycles of " + listed(periods.map(String))) + " steps taken out");
-  else step("step-season", "No cycle found");
+  if (!stepOn) step("step-season", t("off", "Switched off"), "muted");
+  else if (periods.length) step("step-season", t("cycle.out", (periods.length === 1 ? "Cycle of " + periods[0] : "Cycles of " + listed(periods.map(String))) + " steps taken out", periods));
+  else step("step-season", t("no.cycle", "No cycle found"));
 
-  if (r.gate_threshold === null) step("step-gate", "Switched off", "muted");
-  else if (r.gate_fired) step("step-gate", "Score " + r.gate_score.toFixed(2) + ", at or above " + number(r.gate_threshold, 2) + ": stationary, no events", "decided");
-  else step("step-gate", "Score " + r.gate_score.toFixed(2) + ", below " + number(r.gate_threshold, 2) + ": the networks decide");
+  if (r.gate_threshold === null) step("step-gate", t("off", "Switched off"), "muted");
+  else if (r.gate_fired) step("step-gate", t("gate.fired", "Score " + fixed(r.gate_score, 2) + ", at or above " + number(r.gate_threshold, 2) + ": stationary, no events", r.gate_score, r.gate_threshold), "decided");
+  else step("step-gate", t("gate.passed", "Score " + fixed(r.gate_score, 2) + ", below " + number(r.gate_threshold, 2) + ": the networks decide", r.gate_score, r.gate_threshold));
 
-  if (r.gate_fired) step("step-base", "Stationary, set by the gate", "muted");
-  else step("step-base", NAMES[r.base] + " (" + r.base_probabilities[r.base].toFixed(2) + ")");
+  if (r.gate_fired) step("step-base", t("base.gate", "Stationary, set by the gate"), "muted");
+  else step("step-base", NAMES[r.base] + " (" + fixed(r.base_probabilities[r.base], 2) + ")");
 
-  const kinds = ORDER.filter((name) => counts[name]).map((name) => plural(counts[name], NAMES[name].toLowerCase()));
+  const kinds = ORDER.filter((name) => counts[name]).map((name) => t("n.of", plural(counts[name], NAMES[name].toLowerCase()), counts[name], name));
   const from = r.event_source === "cnn_bilstm" ? "CNN–BiLSTM" : "U-Net";
   if (kinds.length) step("step-events", kinds.join(", ") + (r.gate_fired ? "" : " · " + from));
-  else if (r.gate_fired) step("step-events", "Not reported: the gate answered", "muted");
-  else step("step-events", "No event found · " + from);
+  else if (r.gate_fired) step("step-events", t("events.gate", "Not reported: the gate answered"), "muted");
+  else step("step-events", t("no.event", "No event found") + " · " + from);
 
   $("adjusted-field").hidden = !r.adjusted;
-  $("chart-sub").textContent = whole.format(r.length) + " points. Shaded spans are the detected events."
-    + (r.seasonal_periods.length ? " " + cycles(r.seasonal_periods, true) + " found and taken out before the networks read the series." : "");
-  $("chart-note").textContent = "Each panel is one event type: its score at every time step, from 0 to 1, from " + (SOURCES[r.event_source] || SOURCES.unet)
+  $("chart-sub").textContent = t("chart.sub", whole.format(r.length) + " points. Shaded spans are the detected events."
+    + (r.seasonal_periods.length ? " " + cycles(r.seasonal_periods, true) + " found and taken out before the networks read the series." : ""), r.length, r.seasonal_periods);
+  $("chart-note").textContent = t("chart.note", "Each panel is one event type: its score at every time step, from 0 to 1, from " + (SOURCES[r.event_source] || SOURCES.unet)
     + ". The dashed line is the threshold a score must reach to count as an event. A panel whose score stays under half of its threshold is folded to one row; the names above the chart open and fold the panels."
     + " Move the pointer over the chart, or focus it and use the arrow keys, to read the value and all the scores at a time step."
     + " To look closer, drag across the chart, pinch it with two fingers, or hold Ctrl and turn the wheel; a double click or the 0 key brings the whole series back."
-    + " The strip above the chart is the whole series: the frame on it is the part that is shown, and it can be dragged.";
+    + " The strip above the chart is the whole series: the frame on it is the part that is shown, and it can be dragged.", SOURCES[r.event_source] || SOURCES.unet);
   $("copy-link").hidden = !state.asked.example;
   showTip();
   showRate();
@@ -638,7 +659,7 @@ function render() {
     chip.addEventListener("click", () => { state.open[name] = !isOpen(name); draw(); });
   }
   $("save-events").disabled = !r.events.length;
-  $("chart").setAttribute("aria-label", "Line chart of the series with " + plural(r.events.length, "detected event") + ". The events are listed in the table below.");
+  $("chart").setAttribute("aria-label", t("chart.label", "Line chart of the series with " + plural(r.events.length, "detected event") + ". The events are listed in the table below.", r.events.length));
 
   const body = $("events-table").querySelector("tbody");
   body.textContent = "";
@@ -655,11 +676,11 @@ function render() {
     html("td", "num", whole.format(event.start), row);
     html("td", "num", whole.format(event.end), row);
     html("td", "num", whole.format(event.location), row);
-    html("td", "num", event.score.toFixed(3), row);
+    html("td", "num", fixed(event.score, 3), row);
   }
   $("table-note").textContent = r.events.length
-    ? "Time steps count from 0. Start and end bound the event; the end is not part of it. Choose a row to see the event on the chart, close up when the series is long."
-    : "No events to list.";
+    ? t("table.note", "Time steps count from 0. Start and end bound the event; the end is not part of it. Choose a row to see the event on the chart, close up when the series is long.")
+    : t("table.empty", "No events to list.");
   draw();
 }
 
@@ -677,10 +698,10 @@ function ticks(low, high, target) {
 }
 function tickLabel(value, step) {
   const size = Math.max(Math.abs(value), step);
-  if (size >= 10000) return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value).replace("-", "−");
+  if (size >= 10000) return new Intl.NumberFormat(LOCALE, { notation: "compact", maximumFractionDigits: 1 }).format(value).replace("-", "−");
   if (step < 1e-3 && value !== 0) return value.toExponential(1).replace("-", "−");
   const digits = Math.max(0, Math.min(6, -Math.floor(Math.log10(step) + 1e-9)));
-  return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }).replace("-", "−");
+  return value.toLocaleString(LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: digits }).replace("-", "−");
 }
 /* Points to draw for a long stretch of a series: the lowest and the highest value of every pixel column, in time
    order. `first` and `last` bound the stretch; left out, it is the whole series. */
@@ -756,8 +777,8 @@ function controls() {
   $("zoom-in").disabled = b - a <= Math.min(n - 1, LEAST - 1);
   $("zoom-out").disabled = $("zoom-reset").disabled = !state.span;
   $("zoom-range").textContent = state.span
-    ? "Time steps " + whole.format(a) + "–" + whole.format(b) + " (" + whole.format(b - a + 1) + " of " + whole.format(n) + " points)"
-    : coarse.matches ? "Pinch the chart, or drag an end of the strip, to look closer." : "Drag across the chart, or drag an end of the strip, to look closer.";
+    ? t("range.shown", "Time steps " + whole.format(a) + "–" + whole.format(b) + " (" + whole.format(b - a + 1) + " of " + whole.format(n) + " points)", a, b, b - a + 1, n)
+    : coarse.matches ? t("hint.pinch", "Pinch the chart, or drag an end of the strip, to look closer.") : t("hint.drag", "Drag across the chart, or drag an end of the strip, to look closer.");
 }
 
 /* The strip above the chart: the whole series, the events as marks along its foot, and a frame around the part that
@@ -811,7 +832,7 @@ function draw() {
   for (const chip of $("panel-chips").children) chip.setAttribute("aria-pressed", String(isOpen(chip.dataset.name)));
   const all = $("panels-all");
   all.hidden = !folded.length && !every.some(isQuiet);
-  all.textContent = folded.length ? "Open all" : "Fold the quiet ones";
+  all.textContent = folded.length ? t("open.all", "Open all") : t("fold.quiet", "Fold the quiet ones");
   const width = Math.max(260, Math.floor(box.clientWidth));
   const narrow = width < 496;
   const margin = { left: narrow ? 44 : 54, right: narrow ? 10 : 12, top: 24, bottom: 36 };
@@ -860,7 +881,7 @@ function draw() {
       svg("text", { class: "tick", x: x(value), y: edge + 17, "text-anchor": "middle" }, root).textContent = whole.format(value);
     }
   }
-  svg("text", { class: "tick", x: width - margin.right, y: bottom + margin.bottom - 3, "text-anchor": "end" }, root).textContent = "time step";
+  svg("text", { class: "tick", x: width - margin.right, y: bottom + margin.bottom - 3, "text-anchor": "end" }, root).textContent = t("axis.time", "time step");
 
   /* detected events: a span over the series, a solid marker at its top, a dot on a point anomaly */
   const spans = r.events.filter((event) => event.end - 1 >= a && event.start <= b).map((event) => {
@@ -907,7 +928,7 @@ function draw() {
       if (span.event.type === name) svg("rect", { class: "band", x: span.left, y: plotTop, width: span.right - span.left, height: laneHeight }, group);
     }
     for (const value of [0.5, 1]) svg("line", { class: "lane-grid", x1: margin.left, x2: width - margin.right, y1: scale(value), y2: scale(value) }, group);
-    for (const value of [0, 0.5, 1]) svg("text", { class: "tick", x: margin.left - 8, y: scale(value) + 4, "text-anchor": "end" }, group).textContent = String(value);
+    for (const value of [0, 0.5, 1]) svg("text", { class: "tick", x: margin.left - 8, y: scale(value) + 4, "text-anchor": "end" }, group).textContent = mark(String(value));
     const points = thin(p, plotWidth, a, b).map(([i, value]) => x(i).toFixed(1) + "," + scale(value).toFixed(1));
     svg("path", { class: "wash", d: "M" + x(a).toFixed(1) + "," + base + "L" + points.join("L") + "L" + x(b).toFixed(1) + "," + base + "Z" }, group);
     svg("line", { class: "axis", x1: margin.left, x2: width - margin.right, y1: base, y2: base }, group);
@@ -915,9 +936,9 @@ function draw() {
     if (threshold !== null && threshold !== undefined) {
       svg("line", { class: "threshold", x1: margin.left, x2: width - margin.right, y1: scale(threshold), y2: scale(threshold) }, group);
       svg("line", { class: "threshold", x1: width - margin.right - 102, x2: width - margin.right - 82, y1: top + 9, y2: top + 9 }, group);
-      svg("text", { class: "lane-note", x: width - margin.right, y: top + 13, "text-anchor": "end" }, group).textContent = "threshold " + threshold.toFixed(2);
+      svg("text", { class: "lane-note", x: width - margin.right, y: top + 13, "text-anchor": "end" }, group).textContent = t("threshold.at", "threshold " + fixed(threshold, 2), threshold);
     } else {
-      svg("text", { class: "lane-note", x: width - margin.right, y: top + 13, "text-anchor": "end" }, group).textContent = "no fixed threshold";
+      svg("text", { class: "lane-note", x: width - margin.right, y: top + 13, "text-anchor": "end" }, group).textContent = t("no.threshold", "no fixed threshold");
     }
     svg("path", { class: "trace", d: "M" + points.join("L") }, group);
     marks.push({ p, scale, dot: svg("circle", { class: "lane-dot", r: 4, visibility: "hidden" }, group) });
@@ -926,15 +947,16 @@ function draw() {
   /* the folded panels: the name of the type and how high its score went */
   if (folded.length) {
     svg("text", { class: "tick quiet-head", x: margin.left, y: rowsTop - 9 }, root).textContent =
-      narrow || !folded.every(isQuiet) ? "Folded panels. Choose a row to open it." : "Folded panels: the score stays under half of the threshold. Choose a row to open it.";
+      narrow || !folded.every(isQuiet) ? t("folded.short", "Folded panels. Choose a row to open it.")
+        : t("folded.long", "Folded panels: the score stays under half of the threshold. Choose a row to open it.");
     folded.forEach((name, k) => {
       const top = rowsTop + k * (rowHeight + rowGap), found = state.peaks[name], limit = r.thresholds[name];
       const group = svg("g", { class: "quiet-row c-" + name }, root);
       svg("rect", { class: "lane-bg", x: margin.left, y: top, width: plotWidth, height: rowHeight, rx: 6 }, group);
       svg("rect", { class: "swatch", x: margin.left + 10, y: top + 8, width: 10, height: 10, rx: 3 }, group);
       svg("text", { class: "quiet-name", x: margin.left + 27, y: top + 17 }, group).textContent = NAMES[name] || name;
-      const note = "highest score " + found.value.toFixed(2) + " at step " + whole.format(found.at)
-        + (limit === null || limit === undefined ? "" : " · threshold " + limit.toFixed(2));
+      const note = t("peak", "highest score " + fixed(found.value, 2) + " at step " + whole.format(found.at)
+        + (limit === null || limit === undefined ? "" : " · threshold " + fixed(limit, 2)), found.value, found.at, limit === undefined ? null : limit);
       svg("text", narrow ? { class: "lane-note", x: margin.left + 27, y: top + 33 }
         : { class: "lane-note", x: width - margin.right - 10, y: top + 17, "text-anchor": "end" }, group).textContent = note;
       group.addEventListener("click", () => { state.open[name] = true; draw(); });
@@ -983,19 +1005,20 @@ function point(i) {
   }
 
   tip.textContent = "";
-  html("div", "tip-head", "Time step " + whole.format(i), tip);
+  html("div", "tip-head", t("time.step", "Time step " + whole.format(i), i), tip);
   const value = html("div", "tip-row", null, tip);
   html("i", "key", null, value);
   html("strong", null, number(series[i], 4), value);
-  html("span", null, "value", value);
+  html("span", null, t("value", "value"), value);
   const brief = width < 496;             /* a narrow chart: only the types that have a score here, so that the readout hides little */
   for (const name of every) {            /* every type, also those whose panel is folded */
     const inside = r.events.find((event) => event.type === name && event.start <= i && i < event.end);
     if (brief && !inside && r.probabilities[name][i] < 0.005) continue;
     const row = html("div", "tip-row c-" + name + (inside ? " inside" : ""), null, tip);
     html("i", "key", null, row);
-    html("strong", null, r.probabilities[name][i].toFixed(2), row);
-    html("span", null, (NAMES[name] || name) + (!inside ? "" : brief ? " · event" : " · event " + whole.format(inside.start) + "–" + whole.format(inside.end - 1)), row);
+    html("strong", null, fixed(r.probabilities[name][i], 2), row);
+    html("span", null, (NAMES[name] || name) + (!inside ? "" : brief ? t("tip.event", " · event")
+      : t("tip.event.at", " · event " + whole.format(inside.start) + "–" + whole.format(inside.end - 1), inside.start, inside.end - 1)), row);
   }
   tip.hidden = false;
   const frame = root.getBoundingClientRect(), at = (x(i) * frame.width) / width;
@@ -1047,7 +1070,7 @@ function chartGestures(box) {
     view.brush.setAttribute("x", view.x(lo));
     view.brush.setAttribute("width", Math.max(0, view.x(hi) - view.x(lo)));
     view.brush.setAttribute("visibility", "visible");
-    $("zoom-range").textContent = "Release to show time steps " + whole.format(Math.floor(lo)) + "–" + whole.format(Math.ceil(hi)) + ".";
+    $("zoom-range").textContent = t("release", "Release to show time steps " + whole.format(Math.floor(lo)) + "–" + whole.format(Math.ceil(hi)) + ".", Math.floor(lo), Math.ceil(hi));
     return [Math.floor(lo), Math.ceil(hi)];
   };
 
@@ -1227,7 +1250,7 @@ function expand(on) {
   if (card.classList.contains("full") === on) return;
   card.classList.toggle("full", on);
   document.documentElement.classList.toggle("locked", on);
-  $("expand-text").textContent = on ? "Close" : "Full screen";
+  $("expand-text").textContent = on ? t("close", "Close") : t("full.screen", "Full screen");
   for (const part of document.querySelectorAll(".top, .foot, main > *, #result > *")) {
     if (!part.contains(card)) part.inert = on;       /* the page under the card is not reached with the keyboard */
   }
@@ -1277,6 +1300,12 @@ function writeLink() {
   const next = address();
   if (next === location.pathname + location.search) return;
   try { history.replaceState(null, "", next); } catch (error) { /* the address stays as it was */ }
+  otherLanguage();
+}
+/* The link to the page in the other language keeps what this address carries: the example, the options, the part shown. */
+function otherLanguage() {
+  const node = $("lang");
+  if (node) node.href = (TR ? "./" : "tr") + location.search;
 }
 function link() {            /* a moment later: a drag changes the page many times a second */
   clearTimeout(linking);
@@ -1287,12 +1316,12 @@ async function shareLink() {
   writeLink();
   const url = location.origin + address();
   const say = (text) => { button.textContent = text; setTimeout(() => { button.textContent = label; }, 1800); };
-  if (label === "Share link") {
+  if (button.dataset.share) {
     try { await navigator.share({ title: "ts-detection", url }); } catch (error) { /* closed without sharing */ }
     return;
   }
-  try { await navigator.clipboard.writeText(url); say("Copied"); }
-  catch (error) { say("It is in the address bar"); }
+  try { await navigator.clipboard.writeText(url); say(t("copied", "Copied")); }
+  catch (error) { say(t("in.address.bar", "It is in the address bar")); }
 }
 
 /* ---------- the tip for a phone that is held upright ---------- */
@@ -1487,14 +1516,16 @@ function saveChart() {
       svg("text", Object.assign({ "font-family": page.getPropertyValue("font-family"), "font-size": 12, fill: colour("--text-secondary") }, attributes), out).textContent = content;
     };
     svg("rect", { width, height, fill: colour("--surface-1") }, out);
-    text(r.name, { x: pad, y: 30, "font-size": 17, "font-weight": 650, fill: colour("--text-primary") });
-    text((state.span ? "time steps " + whole.format(state.span[0]) + "–" + whole.format(state.span[1]) + " of " : "") + whole.format(r.length) + " points"
-      + ($("adjusted").checked && r.adjusted ? ", after the seasonality step" : ""), { x: width - pad, y: 30, "text-anchor": "end" });
+    const after = $("adjusted").checked && !!r.adjusted;
+    text($("decision").textContent, { x: pad, y: 30, "font-size": 17, "font-weight": 650, fill: colour("--text-primary") });
+    text(t("picture.range", (state.span ? "time steps " + whole.format(state.span[0]) + "–" + whole.format(state.span[1]) + " of " : "") + whole.format(r.length) + " points"
+      + (after ? ", after the seasonality step" : ""), state.span, r.length, after), { x: width - pad, y: 30, "text-anchor": "end" });
     const body = svg("g", { transform: "translate(" + pad + "," + head + ")" }, out);
     while (copy.firstChild) body.appendChild(copy.firstChild);
     const gate = r.gate_threshold === null ? "gate off" : "gate threshold " + number(r.gate_threshold, 2);
-    text("ts-detection" + (state.info.version ? " " + state.info.version : "") + " · events from " + (SOURCES[r.event_source] || SOURCES.unet) + " · " + gate
-      + (state.asked.deseasonalize ? "" : " · seasonality step off"), { x: pad, y: height - 13, "font-size": 11 });
+    text(t("picture.foot", "ts-detection" + (state.info.version ? " " + state.info.version : "") + " · events from " + (SOURCES[r.event_source] || SOURCES.unet) + " · " + gate
+      + (state.asked.deseasonalize ? "" : " · seasonality step off"), state.info.version, SOURCES[r.event_source] || SOURCES.unet, r.gate_threshold, state.asked.deseasonalize),
+      { x: pad, y: height - 13, "font-size": 11 });
   } finally { paper.classList.remove("paper"); }
 
   const source = new XMLSerializer().serializeToString(out);
@@ -1526,7 +1557,7 @@ function showCode() {
     "import numpy as np",
     "from tsdetect import Detector",
     "",
-    'x = np.loadtxt("series.csv")          # your series, one value per line',
+    'x = np.loadtxt("series.csv")          # ' + t("code.comment", "your series, one value per line"),
     "result = Detector().predict(" + ["x", ...options].join(", ") + ")",
     "",
     "print(result.base, result.seasonal_periods, result.stationary)",
@@ -1577,15 +1608,15 @@ function copyButtons() {
       const node = $(button.dataset.copy);
       try {
         await navigator.clipboard.writeText(node.textContent);
-        button.textContent = "Copied";
+        button.textContent = t("copied", "Copied");
       } catch (error) {                          /* no clipboard here: the text is selected, ready to be copied by hand */
         const range = document.createRange();
         range.selectNodeContents(node);
         getSelection().removeAllRanges();
         getSelection().addRange(range);
-        button.textContent = "Selected";
+        button.textContent = t("selected", "Selected");
       }
-      setTimeout(() => { button.textContent = "Copy"; }, 1600);
+      setTimeout(() => { button.textContent = t("copy", "Copy"); }, 1600);
     });
   }
 }
@@ -1602,7 +1633,7 @@ async function start() {
   $("explain").addEventListener("click", () => {
     const brief = $("options").classList.toggle("brief");
     $("explain").setAttribute("aria-expanded", String(!brief));
-    $("explain").textContent = brief ? "What these do" : "Show less";
+    $("explain").textContent = brief ? t("what.these.do", "What these do") : t("show.less", "Show less");
   });
   /* on a narrow screen the links at the top are a menu that opens on demand */
   const menu = $("menu"), wide = window.matchMedia("(min-width: 761px)");
@@ -1649,7 +1680,8 @@ async function start() {
   $("expand").addEventListener("click", () => expand(!$("chart-card").classList.contains("full")));
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) expand(false); });
   const sharing = coarse.matches && typeof navigator.share === "function";
-  $("copy-link").dataset.label = $("copy-link").textContent = sharing ? "Share link" : "Copy link";
+  $("copy-link").dataset.label = $("copy-link").textContent = sharing ? t("share.link", "Share link") : t("copy.link", "Copy link");
+  if (sharing) $("copy-link").dataset.share = "1";
   $("copy-link").addEventListener("click", shareLink);
   $("turn-hide").addEventListener("click", () => { remember("turn", "seen"); showTip(); });
   window.matchMedia("(orientation: landscape)").addEventListener("change", (event) => {
@@ -1668,7 +1700,7 @@ async function start() {
     const response = await fetch("api/info");
     if (response.ok) state.info = Object.assign(state.info, await response.json());
   } catch (error) { /* the page works without the examples */ }
-  $("limits").textContent = state.info.min_points + " to " + whole.format(state.info.max_points);
+  $("limits").textContent = t("limits", state.info.min_points + " to " + whole.format(state.info.max_points), state.info.min_points, state.info.max_points);
   if (state.info.version) { $("version").textContent = "v" + state.info.version; $("version").hidden = false; }
   const examples = state.info.examples || [];
   examples.forEach(exampleCard);
@@ -1681,6 +1713,7 @@ async function start() {
   if (query.get("contextual") === "1") $("contextual").checked = true;
   if (query.get("seasonality") === "0") $("deseasonalize").checked = false;
   showCode();
+  otherLanguage();
   const asked = query.get("example");
   if (asked !== null && /^\d+$/.test(asked) && Number(asked) >= 1 && Number(asked) <= examples.length) {
     await loadExample(Number(asked) - 1);
