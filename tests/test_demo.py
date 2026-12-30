@@ -16,6 +16,7 @@ from tsdetect.labels import CONTEXTUAL, EVENT_TYPES  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 os.environ["TSDETECT_DEMO_WARM"] = "0"          # the page does not compute the examples when it starts: a test asks for what it needs
 os.environ.pop("TSDETECT_DEMO_URL", None)
+os.environ.pop("TSDETECT_DEMO_ANALYTICS", None)
 
 
 def load(name):
@@ -97,6 +98,32 @@ def test_https_only(client, monkeypatch):
     monkeypatch.setenv("TSDETECT_DEMO_URL", "https://www.example.org/")
     moved = client.get("/", headers={"Host": "example.org", "X-Forwarded-Proto": "https"}, follow_redirects=False)
     assert moved.status_code == 301 and moved.headers["strict-transport-security"] == "max-age=31536000"
+
+
+def test_visits(client, monkeypatch):
+    """Without a token nothing comes from another site; with one, the counter is in the page and only the page lets it in."""
+    page = client.get("/")
+    assert "cloudflareinsights" not in page.text and "<!--visits" not in page.text
+    assert "cloudflareinsights" not in page.headers["content-security-policy"]
+    monkeypatch.setenv("TSDETECT_DEMO_ANALYTICS", "0123456789abcdef0123456789abcdef")
+    page = client.get("/")
+    assert """data-cf-beacon='{"token": "0123456789abcdef0123456789abcdef", "spa": false}'></script>""" in page.text
+    assert "Cloudflare Web Analytics, which sets no cookies.</p>" in page.text and "<!--visits" not in page.text
+    assert "style=" not in page.text and "<script>" not in page.text
+    policy = page.headers["content-security-policy"]
+    assert policy.startswith("default-src 'self'; ") and "frame-ancestors 'none'" in policy
+    assert "script-src 'self' https://static.cloudflareinsights.com" in policy
+    assert "connect-src 'self' https://cloudflareinsights.com" in policy
+    again = client.get("/", headers={"If-None-Match": page.headers["etag"]})
+    assert again.status_code == 304 and again.headers["content-security-policy"] == policy
+    for path in ("/static/app.js", "/api/info", "/healthz", "/no-such-page"):                # the page only
+        assert "cloudflareinsights" not in client.get(path).headers["content-security-policy"]
+    lost = client.get("/no/such/page", headers={"Accept": "text/html,*/*"})
+    assert "cloudflareinsights" not in lost.text and "cloudflareinsights" not in lost.headers["content-security-policy"]
+    for wrong in ('"><script>alert(1)</script>', "0123456789ABCDEF0123456789ABCDEF", "0123"):       # not a token: not written
+        monkeypatch.setenv("TSDETECT_DEMO_ANALYTICS", wrong)
+        page = client.get("/")
+        assert "alert" not in page.text and "cloudflareinsights" not in page.text + page.headers["content-security-policy"]
 
 
 def test_examples_are_kept(client):

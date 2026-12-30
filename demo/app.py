@@ -14,6 +14,7 @@ Settings (environment variables):
     TSDETECT_DEMO_URL           public address of the page, such as https://www.example.org: it goes into the link
                                 preview, and a visit to the same name without "www." is sent there
     TSDETECT_DEMO_WARM          "0": the answers of the example series are not computed when the page starts
+    TSDETECT_DEMO_ANALYTICS     token of the site at Cloudflare Web Analytics: the page then counts its visits there
 
 One series is analysed at a time, the others wait in the order they came. A page that sends a ticket with its
 series (header X-Ticket) can ask where the series stands (/api/progress/<ticket>) and can give it up
@@ -71,6 +72,14 @@ PREVIEW = """<link rel="canonical" href="{address}/">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="A time series with a mean shift marked on it, under the line: What is in this time series?">
 <meta name="twitter:image" content="{address}/static/og.png">"""
+# The page can count its visits with Cloudflare Web Analytics, which sets no cookies: TSDETECT_DEMO_ANALYTICS holds the token of
+# the site there. Without it nothing comes from another site. With it, the script and the address it reports to are let in, for
+# the page only. "spa" is off because the page rewrites its own address while the chart is moved, and the script would count
+# each of these as a new view.
+VISITS = ("""<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" """
+          """data-cf-beacon='{{"token": "{token}", "spa": false}}'></script>""")
+VISITS_POLICY = "; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com"
+VISITS_NOTE = " Visits are counted with Cloudflare Web Analytics, which sets no cookies."
 
 
 def setting(name, default):
@@ -458,6 +467,12 @@ def public_address(request):
     return f"{scheme}://{host.lower()}"
 
 
+def visits_token():
+    """The token of the visit counter, when one is set and has the form of one."""
+    token = os.environ.get("TSDETECT_DEMO_ANALYTICS", "").strip()
+    return token if re.fullmatch(r"[0-9a-f]{32}", token) else ""
+
+
 def over_https(request):
     """Whether the visitor reached the page over HTTPS: said by the proxy in front of it when there is one."""
     if os.environ.get("TSDETECT_DEMO_TRUST_PROXY") == "1" and request.headers.get("x-forwarded-proto") in ("http", "https"):
@@ -482,7 +497,8 @@ async def guard(request, call_next):
         response = JSONResponse({"detail": "The request is too large."}, status_code=413)
     else:
         response = await call_next(request)
-    response.headers.update(HEADERS)
+    for name, value in HEADERS.items():          # the page may have set a policy of its own: see VISITS
+        response.headers.setdefault(name, value)
     if over_https(request):
         response.headers["Strict-Transport-Security"] = HTTPS_ONLY
     if "/static/" in request.url.path:           # the page and its files are checked again on every visit, so they stay in step
@@ -505,8 +521,13 @@ async def problem(request, error):
 def page(request: Request):
     address = public_address(request)
     tags = PREVIEW.format(address=html.escape(address, quote=True)) if address else ""
-    body = (HERE / "static" / "index.html").read_text(encoding="utf-8").replace("<!--preview-->", tags).encode("utf-8")
+    token = visits_token()
+    text = (HERE / "static" / "index.html").read_text(encoding="utf-8").replace("<!--preview-->", tags)
+    text = text.replace("<!--visits-->", VISITS.format(token=token) if token else "")
+    body = text.replace("<!--visits-note-->", VISITS_NOTE if token else "").encode("utf-8")
     headers = {"Cache-Control": "no-cache", "ETag": '"' + hashlib.sha256(body).hexdigest()[:32] + '"'}
+    if token:
+        headers["Content-Security-Policy"] = HEADERS["Content-Security-Policy"] + VISITS_POLICY
     if request.headers.get("if-none-match") == headers["ETag"]:
         return Response(status_code=304, headers=headers)
     return Response(body, media_type="text/html; charset=utf-8", headers=headers)

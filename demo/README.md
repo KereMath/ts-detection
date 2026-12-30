@@ -23,6 +23,7 @@ In a clone of the repository the page uses `weights/` and offers the ten example
 | `TSDETECT_DEMO_TRUST_PROXY` | off | `1` behind a reverse proxy: the client address comes from `X-Forwarded-For`, and `X-Forwarded-Proto` says whether the visit came over HTTPS |
 | `TSDETECT_DEMO_URL` | not set | public address of the page, such as `https://www.example.org`: it goes into the link preview, and a visit to the same name without `www.` is sent there. Without it the preview uses the name the request was sent to |
 | `TSDETECT_DEMO_WARM` | on | `0`: the answers of the example series are not computed when the page starts |
+| `TSDETECT_DEMO_ANALYTICS` | not set | token of the site at Cloudflare Web Analytics: the page then counts its visits there, and says so |
 
 **Files.** CSV, TXT and TSV files are read in the browser. XLSX, XLS, Parquet and NPZ / NPY files (up to 5 MB) are sent to the server, where `read_file.py` reads them in a process of its own, with limits on memory and CPU time on Linux, and sends back the columns of numbers; a file with several such columns gets a column list on the page. From a workbook the first sheet is read. The `Dockerfile` in this folder installs the three reading libraries (and `defusedxml`).
 
@@ -41,3 +42,5 @@ One series is analysed at a time, in one process. A series of 500 points takes a
 **Links.** The address of the page follows what it shows: the example, the choices, and on the chart of an example the part that is shown and the place of the readout, as in `?example=2&events=cnn_bilstm&gate=balanced&contextual=1&seasonality=0&from=300&to=450&at=385`. The chart of an example has a button that copies this link (on a phone it opens the share sheet). A series that a visitor brought is not kept, so its link carries the choices only.
 
 **Headers.** Every answer carries a content security policy that allows nothing from other sites and nothing inline. An answer that went out over HTTPS also carries `Strict-Transport-Security` for one year, for the name of the page only.
+
+**Visits.** With `TSDETECT_DEMO_ANALYTICS` set, the page loads the script of Cloudflare Web Analytics, which counts visits without cookies; the policy of the page, and of the page only, then lets in that script and the address it reports to. The script is told not to follow changes of the address, because the page rewrites its own address while the chart is moved. Without the setting nothing is loaded from another site.
