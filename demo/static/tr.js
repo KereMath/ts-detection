@@ -52,7 +52,7 @@
       return capital((parts.length ? parts : ["durağan"]).join(" + "));
     },
     "stationary.base": "durağan taban",
-    "no.event.no.cycle": "olay yok, dönem yok",
+    "no.event.no.cycle": "olay yok, mevsimsellik yok",
     "cycle.of": (periods) => L(periods) + " adımlık dönem",
     "n.points": (n) => W(n) + " nokta",
     "example.title": (n) => "Örnek " + n + ": serinin gerçek etiketleri",
@@ -77,11 +77,11 @@
     "stage.models": "CNN–BiLSTM modeli",
     "stage.contextual": "Bağlamsal anomaliler",
     "step.of": (at, count, name) => "Adım " + at + " / " + count + ": " + name,
-    "wait.cycle": "Tekrarlayan bir dönem aranıyor; beklemenin çoğu burada",
-    "wait.long": "Güçlü dönemi olan uzun bir seri bir dakika sürebilir; Durdur ile kesilir",
+    "wait.cycle": "Tekrarlayan bir dönem aranıyor; sürenin çoğu burada geçer",
+    "wait.long": "Güçlü mevsimselliği olan uzun bir seri bir dakika sürebilir; Durdur ile kesilir",
     "see.notice": "Yapılabilecekler serinin altında.",
     "analyzing": "Analiz ediliyor",
-    "long.wait": "Uzun bir seri çoğunlukla 5–30 saniye sürer; güçlü dönemi olan bir seri bir dakika sürebilir.",
+    "long.wait": "Uzun bir seri çoğunlukla 5–30 saniye sürer; güçlü mevsimselliği olan bir seri bir dakika sürebilir.",
     "analyzing.n": (n) => W(n) + " nokta analiz ediliyor",
     "usually": "Çoğunlukla 5–30 saniye",
     "seconds.short": " sn",
@@ -106,10 +106,10 @@
     /* the result */
     "why.gate": (score, limit) => "Durağanlık kapısının skoru " + N(score, 2) + "; " + N(limit, 2) + " olan eşiğinde ya da üstünde.",
     "why.stationary": "Taban tipi durağan; olay yok, mevsimsel dönem yok.",
-    "why.carries": (counts, periods) => "Taban tipi durağan, ama seri " + L(carried(counts, periods)) + " taşıyor. Böyle bir seri tabanıyla değil, taşıdığıyla adlandırılır.",
+    "why.carries": (counts, periods) => "Taban tipi durağan, ama seride " + L(carried(counts, periods)) + " var. Böyle bir seri tabanıyla değil, içindekiyle adlandırılır.",
     "why.base": (base, counts, periods) => {
       const parts = carried(counts, periods);
-      return "Taban tipi " + low(base) + (parts.length ? "; seri " + L(parts) + " taşıyor" : "") + ".";
+      return "Taban tipi " + low(base) + (parts.length ? "; seride " + L(parts) + " var" : "") + ".";
     },
     "none.gate": "Bildirilmedi: kapı cevapladı",
     "none.found": "Bulunmadı",
@@ -119,7 +119,7 @@
     "base.note": "U-Net'lerin verdiği olasılıklar.",
     "off": "Kapalı",
     "cycle.out": (periods) => L(periods) + " adımlık dönem çıkarıldı",
-    "no.cycle": "Dönem bulunmadı",
+    "no.cycle": "Mevsimsellik bulunmadı",
     "gate.fired": (score, limit) => "Skor " + F(score, 2) + "; " + N(limit, 2) + " eşiğinde ya da üstünde: durağan, olay yok",
     "gate.passed": (score, limit) => "Skor " + F(score, 2) + "; " + N(limit, 2) + " eşiğinin altında: ağlar karar veriyor",
     "base.gate": "Durağan, kapı belirledi",

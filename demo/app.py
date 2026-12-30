@@ -447,7 +447,7 @@ def rounded(array, digits):
 
 def series_name(base, event_types, seasonal_periods):
     """The name of a series: its base type and what it carries. A series that carries something on a
-    stationary base is named by what it carries alone; "stationary" is kept for a stationary base with
+    stationary base is named only by what it carries; "stationary" is kept for a stationary base with
     no event and no seasonal cycle."""
     carried = ["seasonal cycle"] if seasonal_periods else []
     carried += [name.replace("_", " ") for name in (*EVENT_TYPES, CONTEXTUAL) if name in event_types]

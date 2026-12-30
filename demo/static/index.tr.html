@@ -113,7 +113,7 @@
     <section class="card" aria-labelledby="settings-title">
       <header class="card-head">
         <h2 id="settings-title">Seçenekler</h2>
-        <p class="sub">Oldukları hâliyle, yayımlanan sistemin ayarlarıdır.</p>
+        <p class="sub">Varsayılan hâlleriyle, yayımlanan sistemin ayarlarıdır.</p>
         <button type="button" class="link-button push" id="explain" aria-expanded="false" aria-controls="options">Bunlar ne yapar</button>
       </header>
 
@@ -141,14 +141,14 @@
 
         <div class="option">
           <label class="switch"><input type="checkbox" id="deseasonalize" checked><span class="track" aria-hidden="true"></span><span>Mevsimsellik adımı</span></label>
-          <p class="hint short">Ağlar seriyi okumadan önce tekrarlayan dönemi seriden çıkarır. Beklemenin çoğu bu adımdır.</p>
-          <p class="hint full">Ağlar seriyi okumadan önce tekrarlayan bir dönemi (7, 12, 24 ya da 52 adım uzunluğunda) seriden çıkarır; böylece düzenli bir dalga olay sanılmaz. Dönemi olan seri durağan değil diye bildirilir. Kapalıyken ağlar seriyi olduğu gibi okur. Uzun bir seride beklemenin çoğu bu adımdır: baktığı her dönem uzunluğu için bir model uydurur.</p>
+          <p class="hint short">Ağlar seriyi okumadan önce tekrarlayan dönemi seriden çıkarır. Bekleme süresinin çoğu bu adımda geçer.</p>
+          <p class="hint full">Ağlar seriyi okumadan önce tekrarlayan bir dönemi (7, 12, 24 ya da 52 adım uzunluğunda) seriden çıkarır; böylece düzenli bir dalga olay sanılmaz. Mevsimselliği olan seri durağan değil diye bildirilir. Kapalıyken ağlar seriyi olduğu gibi okur. Uzun bir seride bekleme süresinin çoğu bu adımda geçer: baktığı her dönem uzunluğu için bir model uydurur.</p>
         </div>
 
         <div class="option">
           <label class="switch"><input type="checkbox" id="contextual"><span class="track" aria-hidden="true"></span><span>Bağlamsal anomaliler</span></label>
           <p class="hint short">Altıncı bir olay tipi; bir CNN–BiLSTM modeli bulur.</p>
-          <p class="hint full">Bir CNN–BiLSTM modelinin bulduğu altıncı bir olay tipi ekler: yalnız bağlamı içinde olağandışı olan değerler, örneğin dönem içindeki yerine göre. Kapı bunları kaldırmaz.</p>
+          <p class="hint full">Bir CNN–BiLSTM modelinin bulduğu altıncı bir olay tipi ekler: yalnız bağlamı içinde olağandışı olan değerler, örneğin döngü içindeki yerine göre. Kapı bunları kaldırmaz.</p>
         </div>
       </div>
 
@@ -344,7 +344,7 @@
         <div class="term c-trend_shift"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="trend_shift" aria-hidden="true"></svg>
           <h3>Trend kayması</h3><p>Eğim bir noktada değişir.</p></div>
         <div class="term c-contextual_anomaly"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="contextual_anomaly" aria-hidden="true"></svg>
-          <h3>Bağlamsal anomali</h3><p>Büyüklüğü olağan ama yeri yanlış bir değer; örneğin dönemin düşük olduğu yerde yüksek bir değer. Yalnız açıldığında aranır.</p></div>
+          <h3>Bağlamsal anomali</h3><p>Büyüklüğü olağan ama yeri yanlış bir değer; örneğin döngünün düşük olduğu yerde yüksek bir değer. Yalnız açıldığında aranır.</p></div>
       </div>
 
       <p class="eyebrow">Ayrıca bildirilenler</p>
@@ -352,15 +352,15 @@
         <div class="term"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="seasonal_cycle" aria-hidden="true"></svg>
           <h3>Mevsimsel dönem</h3><p>Sabit sayıda adımda bir tekrarlayan örüntü. Mevsimsellik adımı 7, 12, 24 ve 52 adımlık dönemleri arar.</p></div>
         <div class="term wide">
-          <h3>Bir seri nasıl adlandırılır</h3><p>Taban tipiyle ve taşıdığıyla: “Stokastik trend + ortalama kayması”. Durağan tabanda ad yalnız serinin taşıdığıdır: “Ortalama kayması”, “Mevsimsellik”. “Durağan” adı, olayı ve dönemi olmayan durağan tabanlı seriye ayrılmıştır; yalnız böyle bir seri durağan diye bildirilir.</p></div>
+          <h3>Bir seri nasıl adlandırılır</h3><p>Taban tipiyle ve seride bulunanlarla: “Stokastik trend + ortalama kayması”. Taban durağansa ad yalnız seride bulunanlardır: “Ortalama kayması”, “Mevsimsellik”. “Durağan” adı, olayı ve mevsimselliği olmayan durağan tabanlı seriye ayrılmıştır; yalnız böyle bir seri durağan diye bildirilir.</p></div>
       </div>
-      <p class="hint">Çizimler bu sayfa için uydurulmuştur; dedektörün çıktısı değildir.</p>
+      <p class="hint">Çizimler bu sayfa için hazırlanmış örneklerdir; dedektörün çıktısı değildir.</p>
     </section>
 
     <section class="card about" aria-labelledby="about-title">
       <div>
         <h2 id="about-title">Hakkında</h2>
-        <p>ts-detection, Orta Doğu Teknik Üniversitesi Bilgisayar Mühendisliği Bölümü'nde yürütülen bir yüksek lisans tez çalışmasında geliştirildi.</p>
+        <p>ts-detection'ı Kerem Recep Gür, Orta Doğu Teknik Üniversitesi Bilgisayar Mühendisliği Bölümü'ndeki yüksek lisans tez çalışmasında geliştirdi.</p>
         <p>Mevsimsellik adımı ve CNN–BiLSTM olay modelleri Pınar Cemre Yazıcı'nındır ve BeTiSe projesinin parçasıdır. Eğitim verisi BeTiSe üretecinden gelir.</p>
         <p class="about-links"><a href="https://github.com/KereMath/ts-detection">Kod</a><a href="https://pypi.org/project/tsdetect/">Paket</a><a href="https://huggingface.co/keremath/ts-detection">Ağırlıklar</a><a href="https://doi.org/10.5281/zenodo.25627752">Veri</a></p>
       </div>

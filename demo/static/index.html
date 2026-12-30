@@ -142,7 +142,7 @@
         <div class="option">
           <label class="switch"><input type="checkbox" id="deseasonalize" checked><span class="track" aria-hidden="true"></span><span>Seasonality step</span></label>
           <p class="hint short">Takes a repeating cycle out of the series before the networks read it. Most of the wait is this step.</p>
-          <p class="hint full">Takes a repeating cycle (7, 12, 24 or 52 steps long) out of the series before the networks read it, so that a regular wave is not mistaken for events. A series with a cycle is reported as not stationary. Switched off, the networks read the series as it is. For a long series this step is most of the wait: it fits a model for every cycle length it considers.</p>
+          <p class="hint full">Takes a repeating cycle (7, 12, 24 or 52 steps long) out of the series before the networks read it, so that a regular wave is not mistaken for events. A series with a cycle is reported as not stationary. When it is switched off, the networks read the series as it is. For a long series this step is most of the wait: it fits a model for every cycle length it considers.</p>
         </div>
 
         <div class="option">
@@ -352,7 +352,7 @@
         <div class="term"><svg class="sketch" viewBox="0 0 200 56" preserveAspectRatio="none" data-sketch="seasonal_cycle" aria-hidden="true"></svg>
           <h3>Seasonal cycle</h3><p>A pattern that repeats every fixed number of steps. The seasonality step looks for cycles of 7, 12, 24 and 52 steps.</p></div>
         <div class="term wide">
-          <h3>How a series is named</h3><p>By its base type and what it carries: “Stochastic trend + mean shift”. On a stationary base the name is what the series carries alone: “Mean shift”, “Seasonal cycle”. “Stationary” is kept for a stationary base with no event and no cycle, and only such a series is reported as stationary.</p></div>
+          <h3>How a series is named</h3><p>By its base type and what it carries: “Stochastic trend + mean shift”. On a stationary base the name is only what the series carries: “Mean shift”, “Seasonal cycle”. “Stationary” is kept for a stationary base with no event and no cycle, and only such a series is reported as stationary.</p></div>
       </div>
       <p class="hint">The drawings are made up for this page; they are not output of the detector.</p>
     </section>
@@ -360,7 +360,7 @@
     <section class="card about" aria-labelledby="about-title">
       <div>
         <h2 id="about-title">About</h2>
-        <p>ts-detection was developed in M.S. thesis research at the Department of Computer Engineering, Middle East Technical University.</p>
+        <p>ts-detection was developed by Kerem Recep Gür in M.S. thesis research at the Department of Computer Engineering, Middle East Technical University.</p>
         <p>The seasonality step and the CNN–BiLSTM event models are by Pınar Cemre Yazıcı and are part of the BeTiSe project. The training data comes from the BeTiSe generator.</p>
         <p class="about-links"><a href="https://github.com/KereMath/ts-detection">Code</a><a href="https://pypi.org/project/tsdetect/">Package</a><a href="https://huggingface.co/keremath/ts-detection">Weights</a><a href="https://doi.org/10.5281/zenodo.25627752">Data</a></p>
       </div>
