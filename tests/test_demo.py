@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 os.environ["TSDETECT_DEMO_WARM"] = "0"          # the page does not compute the examples when it starts: a test asks for what it needs
 os.environ.pop("TSDETECT_DEMO_URL", None)
 os.environ.pop("TSDETECT_DEMO_ANALYTICS", None)
+os.environ.pop("TSDETECT_DEMO_INDEXNOW", None)
 
 
 def load(name):
@@ -98,6 +99,32 @@ def test_https_only(client, monkeypatch):
     monkeypatch.setenv("TSDETECT_DEMO_URL", "https://www.example.org/")
     moved = client.get("/", headers={"Host": "example.org", "X-Forwarded-Proto": "https"}, follow_redirects=False)
     assert moved.status_code == 301 and moved.headers["strict-transport-security"] == "max-age=31536000"
+
+
+def test_search_engines(client, monkeypatch):
+    """What a search engine is given: the words in the head, the structured data, the list of addresses, the IndexNow key."""
+    import json
+    import re
+    page = client.get("/").text
+    assert "anomaly" in re.search(r"<title>(.*?)</title>", page).group(1) and "change point" in page
+    assert len(re.search(r'<meta name="description" content="([^"]*)">', page).group(1)) <= 160
+    data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', page).group(1))
+    assert (data["@type"], data["name"], data["url"]) == ("WebApplication", "ts-detection", "http://testserver/")
+    assert data["softwareVersion"] == demo.tsdetect.__version__ and data["offers"]["price"] == "0" and "author" not in data
+    assert client.get("/robots.txt").text.endswith("Sitemap: http://testserver/sitemap.xml\n")
+    listed = client.get("/sitemap.xml")
+    assert listed.headers["content-type"].startswith("application/xml") and "<loc>http://testserver/</loc>" in listed.text
+    monkeypatch.setenv("TSDETECT_DEMO_URL", "https://www.example.org/")
+    assert "<loc>https://www.example.org/</loc>" in client.get("/sitemap.xml").text
+    assert "Sitemap: https://www.example.org/sitemap.xml" in client.get("/robots.txt").text
+    assert '"url": "https://www.example.org/"' in client.get("/").text
+    key = "0123456789abcdef0123456789abcdef"
+    assert client.get(f"/{key}.txt").status_code == 404                                   # no key is set
+    monkeypatch.setenv("TSDETECT_DEMO_INDEXNOW", key)
+    assert client.get(f"/{key}.txt").text == key and client.get("/" + key[::-1] + ".txt").status_code == 404
+    assert client.get("/robots.txt").status_code == 200 and client.get("/anything.txt").status_code == 404
+    monkeypatch.setenv("TSDETECT_DEMO_INDEXNOW", "../app")
+    assert client.get("/../app.txt").status_code == 404 and client.get("/app.txt").status_code == 404
 
 
 def test_visits(client, monkeypatch):

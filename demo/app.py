@@ -15,6 +15,7 @@ Settings (environment variables):
                                 preview, and a visit to the same name without "www." is sent there
     TSDETECT_DEMO_WARM          "0": the answers of the example series are not computed when the page starts
     TSDETECT_DEMO_ANALYTICS     token of the site at Cloudflare Web Analytics: the page then counts its visits there
+    TSDETECT_DEMO_INDEXNOW      key of the site for IndexNow: it is served at /<key>.txt, as that protocol asks
 
 One series is analysed at a time, the others wait in the order they came. A page that sends a ticket with its
 series (header X-Ticket) can ask where the series stands (/api/progress/<ticket>) and can give it up
@@ -80,6 +81,22 @@ VISITS = ("""<script type="module" src="https://static.cloudflareinsights.com/be
           """data-cf-beacon='{{"token": "{token}", "spa": false}}'></script>""")
 VISITS_POLICY = "; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com"
 VISITS_NOTE = " Visits are counted with Cloudflare Web Analytics, which sets no cookies."
+# What the page is, said to search engines as structured data (schema.org). It is a block of data, not a script that runs.
+ABOUT = {
+    "@context": "https://schema.org", "@type": "WebApplication", "name": "ts-detection",
+    "description": "An online detector of anomalies, change points and stationarity in a time series: it names the base type of a "
+                   "series, finds point and collective anomalies and mean, variance and trend shifts with their locations, "
+                   "finds a seasonal cycle, and says whether the series is stationary.",
+    "applicationCategory": "UtilitiesApplication", "operatingSystem": "Any", "browserRequirements": "Requires JavaScript",
+    "isAccessibleForFree": True, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+    "featureList": ["Point and collective anomaly detection", "Change point detection: mean, variance and trend shifts",
+                    "Seasonal cycle detection", "Stationarity decision", "Base type: stationary, deterministic trend, stochastic trend, volatility",
+                    "CSV, TXT, Excel, Parquet and NumPy files"],
+    "sameAs": ["https://github.com/KereMath/ts-detection", "https://pypi.org/project/tsdetect/",
+               "https://huggingface.co/keremath/ts-detection", "https://doi.org/10.5281/zenodo.25627752"],
+    "citation": {"@type": "ScholarlyArticle", "url": "https://doi.org/10.3390/cmsf2026016024",
+                 "name": "BeTiSe: A Comprehensive Benchmark Dataset for Univariate Time Series Stationarity and Structural Analysis"},
+}
 
 
 def setting(name, default):
@@ -473,6 +490,19 @@ def visits_token():
     return token if re.fullmatch(r"[0-9a-f]{32}", token) else ""
 
 
+def about(address):
+    """The structured data of the page at this address, as the tag that goes into its head."""
+    data = {**ABOUT, "url": address + "/", "image": address + "/static/og.png", "softwareVersion": tsdetect.__version__,
+            "inLanguage": "en"}
+    return '<script type="application/ld+json">' + json.dumps(data, ensure_ascii=False).replace("<", "\\u003c") + "</script>"
+
+
+def indexnow_key():
+    """The key that shows search engines which take IndexNow that a notice about this site comes from the site."""
+    key = os.environ.get("TSDETECT_DEMO_INDEXNOW", "").strip()
+    return key if re.fullmatch(r"[0-9a-f]{32}", key) else ""
+
+
 def over_https(request):
     """Whether the visitor reached the page over HTTPS: said by the proxy in front of it when there is one."""
     if os.environ.get("TSDETECT_DEMO_TRUST_PROXY") == "1" and request.headers.get("x-forwarded-proto") in ("http", "https"):
@@ -520,7 +550,7 @@ async def problem(request, error):
 @app.api_route("/", methods=["GET", "HEAD"])
 def page(request: Request):
     address = public_address(request)
-    tags = PREVIEW.format(address=html.escape(address, quote=True)) if address else ""
+    tags = PREVIEW.format(address=html.escape(address, quote=True)) + "\n" + about(address) if address else ""
     token = visits_token()
     text = (HERE / "static" / "index.html").read_text(encoding="utf-8").replace("<!--preview-->", tags)
     text = text.replace("<!--visits-->", VISITS.format(token=token) if token else "")
@@ -534,8 +564,28 @@ def page(request: Request):
 
 
 @app.get("/robots.txt")
-def robots():
-    return PlainTextResponse("User-agent: *\nAllow: /\nDisallow: /api/\n")
+def robots(request: Request):
+    address = public_address(request)
+    return PlainTextResponse("User-agent: *\nAllow: /\nDisallow: /api/\n" + (f"\nSitemap: {address}/sitemap.xml\n" if address else ""))
+
+
+@app.get("/sitemap.xml")
+def sitemap(request: Request):
+    """The addresses of the site, for search engines."""
+    address = public_address(request)
+    if not address:
+        raise HTTPException(404, "Not Found")
+    pages = "".join(f"<url><loc>{html.escape(address + path)}</loc></url>" for path in ("/",))
+    return Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                    + pages + "</urlset>\n", media_type="application/xml")
+
+
+@app.get("/{name}.txt")
+def key_file(name: str):
+    """The key file of IndexNow, at the address the protocol asks for; every other name is not there."""
+    if not indexnow_key() or name != indexnow_key():
+        raise HTTPException(404, "Not Found")
+    return PlainTextResponse(indexnow_key())
 
 
 @app.get("/healthz")
