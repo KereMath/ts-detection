@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use ts-detection, please cite the paper below. The data and the weights are archived on Zenodo."
+message: "If you use ts-detection, please cite it as below."
 title: "ts-detection"
 abstract: "Base type, events and their locations in a univariate time series"
 type: software
@@ -8,43 +8,47 @@ authors:
     given-names: "Kerem Recep"
     orcid: "https://orcid.org/0009-0005-0039-8105"
     affiliation: "Department of Computer Engineering, Middle East Technical University"
+date-released: "2026-12-25"
+url: "https://github.com/KereMath/ts-detection"
 repository-code: "https://github.com/KereMath/ts-detection"
-url: "https://www.ts-detect.com"
 repository-artifact: "https://pypi.org/project/tsdetect/"
+identifiers:
+  - type: url
+    value: "https://www.ts-detect.com"
+    description: "Online demo"
 keywords:
   - time series
   - anomaly detection
   - change point detection
   - stationarity
   - seasonality
-preferred-citation:
-  type: article
-  title: "BeTiSe: A Comprehensive Benchmark Dataset for Univariate Time Series Stationarity and Structural Analysis"
-  authors:
-    - family-names: "Gür"
-      given-names: "Kerem"
-      orcid: "https://orcid.org/0009-0005-0039-8105"
-    - family-names: "Yazıcı"
-      given-names: "Pınar"
-    - family-names: "Erkaya"
-      given-names: "Pelin"
-    - family-names: "Türkmen"
-      given-names: "Yağmur"
-    - family-names: "Baytak"
-      given-names: "Berke"
-    - family-names: "Güzel"
-      given-names: "İsmail"
-    - family-names: "Karagöz"
-      given-names: "Pınar"
-    - family-names: "Yozgatlıgil"
-      given-names: "Ceylan"
-  journal: "Computer Sciences & Mathematics Forum"
-  volume: 16
-  issue: 1
-  start: 24
-  year: 2026
-  doi: "10.3390/cmsf2026016024"
 references:
+  - type: article
+    title: "BeTiSe: A Comprehensive Benchmark Dataset for Univariate Time Series Stationarity and Structural Analysis"
+    authors:
+      - family-names: "Gür"
+        given-names: "Kerem"
+        orcid: "https://orcid.org/0009-0005-0039-8105"
+      - family-names: "Yazıcı"
+        given-names: "Pınar"
+      - family-names: "Erkaya"
+        given-names: "Pelin"
+      - family-names: "Türkmen"
+        given-names: "Yağmur"
+      - family-names: "Baytak"
+        given-names: "Berke"
+      - family-names: "Güzel"
+        given-names: "İsmail"
+      - family-names: "Karagöz"
+        given-names: "Pınar"
+      - family-names: "Yozgatlıgil"
+        given-names: "Ceylan"
+    journal: "Computer Sciences & Mathematics Forum"
+    volume: 16
+    issue: 1
+    start: 24
+    year: 2026
+    doi: "10.3390/cmsf2026016024"
   - type: data
     title: "ts-detection Dataset: Synthetic Time Series with Base Type, Event Type and Event Location Labels"
     authors:
